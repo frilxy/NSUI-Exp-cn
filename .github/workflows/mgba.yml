@@ -73,6 +73,7 @@ jobs:
           python3 nsui/forwarders/parche_mgba.py mgba
       - name: Compilar con la imagen oficial de mGBA
         run: |
+          chmod -R a+rwX mgba
           docker run --rm -v "$PWD/mgba:/home/mgba/src" mgba/3ds
           find mgba -name '*.cia' -o -name 'mgba*.elf' | xargs ls -la
           cp "$(find mgba -name 'mgba.cia' | head -1)" base_cia_gba_mgba_directo
