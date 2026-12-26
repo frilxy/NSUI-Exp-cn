@@ -6,11 +6,13 @@
   // `extras` = archivos del usuario guardados en el proyecto: {files: {tipo: {name, data}}, ips: [{name, data}]}.
   // `seccion`: 'pantalla' | 'avanzado' (pestañas del editor); sin ella se muestra todo.
   // `imagenJuego`: la pantalla de título (PNG/JPG) para la vista previa de la pantalla de arriba.
-  let { o = $bindable(), plat, motor, mo, extras = $bindable(), seccion = '', imagenJuego = null } = $props();
+  let { o = $bindable(), plat, motor, mo, extras = $bindable(), seccion = '', imagenJuego = null, imagenesFondo = 0 } = $props();
   const ver = (x) => !seccion || seccion === x;
 
   let mensaje = $state('');
   let version = $state(0);
+  // Rectángulo del juego [x, y, ancho, alto], para la vista previa del fondo.
+  let area = $state([0, 0, 400, 240]);
   const ips = $derived(extras?.ips?.length ?? 0);
   const archivos = $derived(Object.fromEntries(Object.entries(extras?.files ?? {}).map(([k, v]) => [k, v.name])));
 
@@ -71,12 +73,18 @@
     const json = JSON.stringify(o);
     const _ = version;
     const juego = bitmapJuego;
+    const __ = imagenesFondo;
     if (!cPantalla || !motor) return;
     const ctx = cPantalla.getContext('2d');
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, 400, 240);
-    const w = Math.min(400, o.screen_w || 400), h = Math.min(240, o.screen_h || 240);
-    const x = Math.round((400 - w) / 2), y = Math.round((240 - h) / 2);
+    let [x, y, w, h] = [0, 0, 400, 240];
+    try {
+      [x, y, w, h] = motor.game_area(json);
+    } catch {
+      // opciones a medio escribir
+    }
+    area = [x, y, w, h];
     if (juego) {
       ctx.imageSmoothingEnabled = !!o.bilinear;
       ctx.drawImage(juego, x, y, w, h);
@@ -122,7 +130,7 @@
     {#if f.screen || f.border}
       <div class="vista-pantalla">
         <canvas bind:this={cPantalla} width="400" height="240" aria-label={t('Vista previa de la pantalla de arriba')}></canvas>
-        <span class="muted">{t('Así se verá la pantalla de arriba ({w}×{h}{borde})', { w: o.screen_w ?? 400, h: o.screen_h ?? 240, borde: f.border ? t(', con el borde') : '' })}</span>
+        <span class="muted">{t('Así se verá la pantalla de arriba ({w}×{h}{borde})', { w: area[2], h: area[3], borde: f.border ? t(', con el borde') : '' })}</span>
       </div>
     {/if}
     <div class="rejilla">
@@ -130,10 +138,12 @@
         <label>{t('Pantalla')}
           <select value={pantalla} onchange={(e) => elegirPantalla(e.currentTarget.value)}>
             {#each mo.screens as s}<option value={`${s.w}x${s.h}`}>{t(s.name)} ({s.w}×{s.h})</option>{/each}
-            {#if !mo.screens.some((s) => `${s.w}x${s.h}` === pantalla)}<option value={pantalla}>{t('Personalizada ({pantalla})', { pantalla })}</option>{/if}
+            {#if f.screen_custom && !mo.screens.some((s) => `${s.w}x${s.h}` === pantalla)}<option value={pantalla}>{t('Personalizada ({pantalla})', { pantalla })}</option>{/if}
           </select></label>
+        {#if f.screen_custom}
         <label>{t('Ancho × alto')} <small>{t('personalizado')}</small>
           <span class="fila"><input type="number" min="16" max="400" bind:value={o.screen_w} /> × <input type="number" min="16" max="240" bind:value={o.screen_h} /></span></label>
+        {/if}
       {/if}
       {#if f.bilinear}<label class="check"><input type="checkbox" bind:checked={o.bilinear} /> {t('Filtro bilineal')}</label>{/if}
       {#if f.autosave}<label class="check"><input type="checkbox" bind:checked={o.autosave} /> {t('Guardado y carga automáticos')}</label>{/if}
@@ -233,16 +243,31 @@
         <div class="rejilla">
           <label>{t('Borde')}
             <select bind:value={o.border}>
-              <option value="">{t('El de NSUI para este método')}</option>
-              <option value="none">{t('Sin borde')}</option>
+              {#if mo.default_border === 'none'}
+                <option value="">{t('Sin borde')}</option>
+                {#if o.border === 'none'}<option value="none">{t('Sin borde')}</option>{/if}
+              {:else}
+                <option value="">{t('El de NSUI para este método')}</option>
+                <option value="none">{t('Sin borde')}</option>
+              {/if}
+              <option value="auto">{t('Fondo automático del juego')}</option>
               {#each mo.borders as b}<option value={b.id}>{t(b.name)}</option>{/each}
               <option value="custom" disabled={!archivos.border}>{archivos.border ? t('Mi imagen ({archivo})', { archivo: archivos.border }) : t('Mi imagen')}</option>
             </select></label>
+          {#if o.border === 'auto'}
+            <label>{t('Estilo del fondo')}
+              <select bind:value={o.fondo_estilo}>
+                {#each mo.fondo_estilos as e}<option value={e.id}>{t(e.name)}</option>{/each}
+              </select></label>
+          {/if}
           {#if f.gbc_border_color && o.border === 'gbc_color'}
             <label>{t('Color del borde')} <input type="color" bind:value={o.border_color} /></label>
           {/if}
           <label class="archivo">{t('Subir borde (400×240)…')}<input type="file" accept="image/*" hidden onchange={cargar('border')} /></label>
         </div>
+        {#if o.border === 'auto' && area[0] < 40 && mo.screens.some((s) => (400 - s.w) / 2 >= 40)}
+          <p class="muted nota-fondo">{t('Con este tamaño el fondo casi no se ve. Elige «Píxel perfecto» arriba para que luzca más.')}</p>
+        {/if}
       </div>
     {/if}
 
@@ -363,6 +388,7 @@
   .paletas input[type='color'] { width: 34px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; }
   .paletas label { display: flex; gap: 8px; align-items: center; }
   .borde { display: block; }
+  .nota-fondo { margin: 8px 0 0; font-size: 12px; }
   .vista-pantalla { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 11.5px; }
   .vista-pantalla canvas { width: 400px; max-width: 100%; image-rendering: pixelated; background: #000; }
   canvas { width: 300px; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px;

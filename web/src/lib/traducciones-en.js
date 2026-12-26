@@ -698,6 +698,17 @@ export const TEXTOS = {
   "es la versión MVS con chip de protección; usa la doméstica (kof98h.zip) o un kof98.zip que la incluya": "it's the MVS version with a protection chip; use the home version (kof98h.zip) or a kof98.zip that includes it",
   "es un juego de apuestas": "it's a gambling game",
   "su chip de protección no está emulado": "its protection chip isn't emulated",
+  "Fondo automático del juego": "Automatic background from the game",
+  "Estilo del fondo": "Background style",
+  "Con este tamaño el fondo casi no se ve. Elige «Píxel perfecto» arriba para que luzca más.": "The background is barely visible at this size. Choose “Pixel perfect” above to see more of it.",
+  "Pixel": "Pixel",
+  "Portada desenfocada": "Blurred box art",
+  "Patrón con los colores del juego": "Pattern in the game's colors",
+  "Portada a los lados": "Box art on the sides",
+  "mGBA 0.11 (sin RetroArch)": "mGBA 0.11 (without RetroArch)",
+  "mGBA 0.11 (RetroArch 1.22)": "mGBA 0.11 (RetroArch 1.22)",
+  "mGBA oficial para 3DS, en prueba. Dentro del juego, X abre el menú (botones, sincronización) y Y cambia el tamaño de la pantalla. Mejor en New 3DS.": "Official mGBA for 3DS, being tested. In the game, X opens the menu (buttons, sync) and Y changes the screen size. Better on New 3DS.",
+  "<b>mGBA</b>, de <b>endrift</b> y colaboradores (<a href=\"https://github.com/mgba-emu/mgba\" target=\"_blank\" rel=\"noreferrer\">código fuente</a>, licencia MPL 2.0; los cambios de NSUI-Exp están en forwarders/parche_mgba.py).": "<b>mGBA</b>, by <b>endrift</b> and contributors (<a href=\"https://github.com/mgba-emu/mgba\" target=\"_blank\" rel=\"noreferrer\">source code</a>, MPL 2.0 license; NSUI-Exp's changes are in forwarders/parche_mgba.py).",
 };
 
 // Mensajes del motor con valores ya rellenados: [patrón, reemplazo].

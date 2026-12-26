@@ -25,6 +25,8 @@ pub enum Method {
     VirtualConsole,
     MgbaForwarder,
     GpspForwarder,
+    /// mGBA para 3DS sin RetroArch.
+    MgbaDirecto,
 }
 
 impl Method {
@@ -33,10 +35,11 @@ impl Method {
             Method::VirtualConsole => "base_cia_gba_vc",
             Method::MgbaForwarder => "base_cia_gba_mgba",
             Method::GpspForwarder => "base_cia_gba_gpsp",
+            Method::MgbaDirecto => "base_cia_gba_mgba_directo",
         }
     }
     pub fn is_forwarder(self) -> bool {
-        self != Method::VirtualConsole
+        matches!(self, Method::MgbaForwarder | Method::GpspForwarder)
     }
 }
 
@@ -93,6 +96,8 @@ pub struct GbaProject {
     pub gba_bios: Option<Vec<u8>>,
     /// Imagen de la pantalla inferior ya convertida (`bottom.bin`).
     pub bottom_screen: Option<Vec<u8>>,
+    /// Fondo de 400×240 con el hueco del juego ya transparente (forwarders de 2026 y mGBA directo).
+    pub fondo: Option<RgbaImage>,
     /// Imitar el bug de NSUI que dejaba restos del código anterior (`...3DS`).
     pub legacy_product_code: bool,
 }
@@ -139,6 +144,7 @@ impl GbaProject {
             core_options: default_core_options(),
             gba_bios: None,
             bottom_screen: None,
+            fondo: None,
             legacy_product_code: false,
         }
     }
@@ -287,6 +293,29 @@ pub fn export_cia(p: &GbaProject, assets: &Assets, dbs: &GbaDbs) -> Result<GbaEx
             }
             base.set_romfs_file(&format!("rom.{}", p.rom_ext), rom.clone());
         }
+        Method::MgbaDirecto => {
+            if rom.len() > 16 * 1024 * 1024 {
+                warnings.push(format!("ROM de {} MB: en una Old 3DS puede no caber en memoria.", rom.len() / (1024 * 1024)));
+            }
+            let nombre = format!("rom.{}", p.rom_ext);
+            base.set_romfs_file(&nombre, rom.clone());
+            base.set_romfs_file("filename", nombre.into_bytes());
+            let internal = format!("gba_{}_{}", p.title_id.to_lowercase(), safe_game_name(&p.short_name));
+            // Modos de mGBA: 3 = píxel perfecto, 4 = ajustada, 5 = estirada. Filtros: 1 = suave, 3 = nítido.
+            let modo = match mgba_directo_size((p.retroarch.screen_width, p.retroarch.screen_height)) {
+                PIXEL_PERFECT => 3,
+                (400, _) => 5,
+                _ => 4,
+            };
+            let filtro = if p.retroarch.bilinear_filter { 1 } else { 3 };
+            base.set_romfs_file("nsui.txt", format!("{internal}\n{modo} {filtro} {}\n", p.retroarch.auto_save_and_load as u8).into_bytes());
+            if let Some(bios) = &p.gba_bios {
+                base.set_romfs_file("gba_bios.bin", bios.clone());
+            }
+            if let Some(f) = &p.fondo {
+                base.set_romfs_file("nsui_fondo.bin", crate::fondo::textura_565(f));
+            }
+        }
     }
     if p.method.is_forwarder() {
         if let Some(bios) = &p.gba_bios {
@@ -298,7 +327,12 @@ pub fn export_cia(p: &GbaProject, assets: &Assets, dbs: &GbaDbs) -> Result<GbaEx
         }
         let mut cfg = retroarch_cfg(assets.text("retroarch_cfg")?, &p.retroarch, &internal, PIXEL_PERFECT);
         if p.base_override.is_some() {
-            cfg = crate::retroarch::cfg_forwarder_2026(&cfg, &internal);
+            let visible = crate::retroarch::tamano_visible((p.retroarch.screen_width, p.retroarch.screen_height), PIXEL_PERFECT, None);
+            cfg = crate::retroarch::cfg_forwarder_2026(&cfg, &internal, visible, p.fondo.is_some());
+            if let Some(f) = &p.fondo {
+                base.set_romfs_file("nsui_fondo.png", crate::vc::png_bytes(f)?);
+                base.set_romfs_file("nsui_fondo.cfg", crate::retroarch::FONDO_CFG.as_bytes().to_vec());
+            }
         }
         if p.method == Method::GpspForwarder {
             cfg = cfg.replace("video_frame_delay = \"0\"", "video_frame_delay = \"1\"");
@@ -321,10 +355,21 @@ pub fn export_cia(p: &GbaProject, assets: &Assets, dbs: &GbaDbs) -> Result<GbaEx
     Ok(GbaExport { cia, cart: info, warnings })
 }
 
+/// Los tres tamaños que maneja mGBA para 3DS.
+pub fn mgba_directo_size(size: (u32, u32)) -> (u32, u32) {
+    if size.0 <= PIXEL_PERFECT.0 {
+        PIXEL_PERFECT
+    } else if size.0 >= 400 {
+        (400, 240)
+    } else {
+        RECOMMENDED
+    }
+}
+
 /// Banderas del SMDH según el método (como NSUI).
 pub fn icon_flags(p: &GbaProject) -> IconFlags {
     IconFlags {
-        auto_save_on_exit: p.method.is_forwarder() && p.retroarch.auto_save_and_load,
+        auto_save_on_exit: p.method != Method::VirtualConsole && p.retroarch.auto_save_and_load,
         show_on_activity_log: !p.hide_from_activity_log,
         disable_save_backups: true,
         new3ds_exclusive: false,

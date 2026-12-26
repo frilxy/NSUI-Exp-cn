@@ -157,6 +157,23 @@ impl Default for Overscan {
     }
 }
 
+/// Tamaño que ocupa el juego en la pantalla de arriba, ya descontado el recorte de overscan.
+pub fn tamano_visible(size: (u32, u32), pixel_perfect: (u32, u32), overscan: Option<(Overscan, (u32, u32))>) -> (u32, u32) {
+    let (mut w, mut h) = (size.0 as i64, size.1 as i64);
+    if let Some((ov, recommended)) = overscan {
+        let flag = size != pixel_perfect && (size == recommended || size == (400, 240));
+        if ov.enable && !(flag && ov.stretch_to_fill) {
+            if ov.horizontal {
+                w -= (16f32 * (size.0 as f32 / pixel_perfect.0 as f32)) as i64;
+            }
+            if ov.vertical {
+                h -= (16f32 * (size.1 as f32 / pixel_perfect.1 as f32)) as i64;
+            }
+        }
+    }
+    (w.clamp(16, 400) as u32, h.clamp(16, 240) as u32)
+}
+
 /// Genera `retroarch.cfg` a partir de la plantilla de NSUI.
 pub fn retroarch_cfg(template: &str, o: &RetroArchOptions, internal_name: &str, pixel_perfect: (u32, u32)) -> String {
     retroarch_cfg_ex(template, o, internal_name, pixel_perfect, None)
@@ -178,19 +195,7 @@ pub fn retroarch_cfg_ex(
     if (o.screen_width, o.screen_height) == pixel_perfect {
         rep(&mut c, "aspect_ratio_index = \"22\"", "aspect_ratio_index = \"20\"");
     } else {
-        let (mut w, mut h) = (o.screen_width as i64, o.screen_height as i64);
-        if let Some((ov, recommended)) = overscan {
-            let size = (o.screen_width, o.screen_height);
-            let flag = size != pixel_perfect && (size == recommended || size == (400, 240));
-            if !(flag && ov.stretch_to_fill) {
-                if ov.enable && ov.horizontal {
-                    w -= (16f32 * (o.screen_width as f32 / pixel_perfect.0 as f32)) as i64;
-                }
-                if ov.enable && ov.vertical {
-                    h -= (16f32 * (o.screen_height as f32 / pixel_perfect.1 as f32)) as i64;
-                }
-            }
-        }
+        let (w, h) = tamano_visible((o.screen_width, o.screen_height), pixel_perfect, overscan);
         rep(&mut c, "custom_viewport_width = \"400\"", &format!("custom_viewport_width = \"{w}\""));
         rep(&mut c, "custom_viewport_height = \"240\"", &format!("custom_viewport_height = \"{h}\""));
         rep(&mut c, "custom_viewport_x = \"0\"", &format!("custom_viewport_x = \"{}\"", 200 - w / 2));
@@ -224,7 +229,11 @@ pub fn core_options_cfg(options: &[(String, String)], keys: &[&str]) -> String {
 
 /// Forwarders nuevos (RetroArch 1.22): BIOS desde el RomFS y partidas en
 /// `sdmc:/nsui_forwarders_data/<juego>/`, la carpeta que crea el forwarder.
-pub fn cfg_forwarder_2026(cfg: &str, internal: &str) -> String {
+/// `visible` = tamaño del juego; `fondo` = lleva `nsui_fondo.cfg` y `nsui_fondo.png`.
+///
+/// RetroArch 1.22 numera distinto los modos de pantalla (22 ya no es «personalizado», ahora es 23)
+/// y centra solo el tamaño personalizado (la posición es un ajuste sobre el centro).
+pub fn cfg_forwarder_2026(cfg: &str, internal: &str, visible: (u32, u32), fondo: bool) -> String {
     let mut out = String::with_capacity(cfg.len());
     for line in cfg.split_inclusive('\n') {
         let key = line.split('=').next().unwrap_or("").trim();
@@ -234,7 +243,8 @@ pub fn cfg_forwarder_2026(cfg: &str, internal: &str) -> String {
             "savefile_directory" => out.push_str(&format!("savefile_directory = \"sdmc:/nsui_forwarders_data/{internal}/savefiles\"{nl}")),
             "savestate_directory" => out.push_str(&format!("savestate_directory = \"sdmc:/nsui_forwarders_data/{internal}/savestates\"{nl}")),
             "log_to_file" | "log_verbosity" | "log_dir" | "log_to_file_timestamp" | "frontend_log_level" | "libretro_log_level"
-            | "bottom_assets_directory" | "bottom_font_enable" => {}
+            | "bottom_assets_directory" | "bottom_font_enable" | "aspect_ratio_index" | "video_scale_integer" | "custom_viewport_width"
+            | "custom_viewport_height" | "custom_viewport_x" | "custom_viewport_y" => {}
             _ => out.push_str(line),
         }
     }
@@ -250,9 +260,24 @@ pub fn cfg_forwarder_2026(cfg: &str, internal: &str) -> String {
         // para sus imágenes). Con una carpeta que no existe, RetroArch lo deja «no disponible».
         "bottom_assets_directory = \"romfs:/nsui_sin_menu_inferior\"".to_string(),
         "bottom_font_enable = \"false\"".to_string(),
+        "aspect_ratio_index = \"23\"".to_string(),
+        "video_scale_integer = \"false\"".to_string(),
+        format!("custom_viewport_width = \"{}\"", visible.0),
+        format!("custom_viewport_height = \"{}\"", visible.1),
+        "custom_viewport_x = \"0\"".to_string(),
+        "custom_viewport_y = \"0\"".to_string(),
+        format!("input_overlay_enable = \"{fondo}\""),
     ] {
         out.push_str(&l);
         out.push('\n');
     }
+    if fondo {
+        // El fondo se queda cargado (sin recargarlo al abrir el menú) y el menú va encima.
+        out.push_str("input_overlay = \"romfs:/nsui_fondo.cfg\"\ninput_overlay_behind_menu = \"true\"\ninput_overlay_hide_in_menu = \"false\"\n");
+        out.push_str("input_overlay_auto_scale = \"false\"\ninput_overlay_opacity = \"1.000000\"\ninput_overlay_show_inputs = \"0\"\n");
+    }
     out
 }
+
+/// Overlay de RetroArch con el fondo a pantalla completa y sin botones táctiles.
+pub const FONDO_CFG: &str = "overlays = 1\noverlay0_overlay = nsui_fondo.png\noverlay0_full_screen = true\noverlay0_normalized = true\noverlay0_descs = 0\n";

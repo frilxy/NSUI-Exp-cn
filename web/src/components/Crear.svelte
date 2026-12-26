@@ -5,7 +5,7 @@
   import { tam, sinParentesis, descargar, nombreArchivo } from '../lib/util.js';
   import Opciones from './Opciones.svelte';
   import { guardar, nuevoId, marcar } from '../lib/proyectos.svelte.js';
-  import { aplicarExtras, nombreCia } from '../lib/generar.js';
+  import { aplicarExtras, nombreCia, ponerImagenesFondo } from '../lib/generar.js';
   import { metodoPredeterminado } from '../lib/plataformas.js';
   import { ES_ESCRITORIO } from '../lib/escritorio.js';
   import { instalar } from '../lib/acciones.svelte.js';
@@ -62,7 +62,7 @@
     overscan: false, overscan_h: true, overscan_v: true, overscan_stretch: false,
     hide_activity: false, version_minor: 0, version_micro: 0,
     screen_w: 0, screen_h: 0, mapping: {}, core_options: {},
-    dark_filter: false, sound_multisample: 0, border: '', border_color: '#4b1565', power_led: true,
+    dark_filter: false, sound_multisample: 0, border: '', fondo_estilo: 'pixel', border_color: '#4b1565', power_led: true,
     colorization: 'old', palette_default: [], palette_alternative: [], palette_bg: [], palette_obj0: [], palette_obj1: [],
     snes_volume: 100, clip_up: 8, clip_down: 8, clip_left: 0, clip_right: 0, bottom: '', ghosting: 0,
     use_icon_bin: false, use_banner_bin: false, download_play: false,
@@ -82,7 +82,8 @@
         screen_w: pantalla.w, screen_h: pantalla.h,
         mapping: { ...mo.default_mapping },
         core_options: Object.fromEntries(mo.core_options.map((c) => [c.key, c.default ?? c.values[0]])),
-        border: '', bottom: '', overscan: false, overscan_h: false, overscan_v: true, overscan_stretch: false,
+        // El fondo automático se conserva al cambiar de método, si el nuevo lo admite.
+        border: o.border === 'auto' && mo.features.border ? 'auto' : '', bottom: '', overscan: false, overscan_h: false, overscan_v: true, overscan_stretch: false,
         palette_default: [...mo.palettes.default], palette_alternative: [...mo.palettes.alternative],
         palette_bg: [...mo.palettes.bg], palette_obj0: [...mo.palettes.obj0], palette_obj1: [...mo.palettes.obj1],
         border_color: mo.gbc_border_color,
@@ -301,6 +302,14 @@
       aviso = t('No se pudo leer la imagen: {error}', { error: trMensaje(e?.message ?? e) });
     }
     untrack(() => version++);
+  });
+
+  // Imágenes para el fondo automático: siempre la portada y el título, aunque el ícono use otra.
+  let imagenesFondo = $state(0);
+  $effect(() => {
+    if (!motor) return;
+    ponerImagenesFondo(motor, { portada, titulo, iconoArchivo, bannerArchivo });
+    untrack(() => imagenesFondo++);
   });
 
   // El pie del banner usa una fuente con glifos chinos cuando el texto lo necesita.
@@ -543,7 +552,7 @@
               <label>{t('Tono del texto del pie')} <input type="range" min="0" max="128" bind:value={o.footer_brightness} /></label>
             </div>
           {:else if pestana === 'pantalla'}
-            <Opciones bind:o bind:extras {plat} {motor} {mo} seccion="pantalla" imagenJuego={bannerFuente === 'archivo' ? bannerArchivo : titulo} />
+            <Opciones bind:o bind:extras {plat} {motor} {mo} seccion="pantalla" imagenJuego={bannerFuente === 'archivo' ? bannerArchivo : titulo} {imagenesFondo} />
           {:else}
             <Opciones bind:o bind:extras {plat} {motor} {mo} seccion="avanzado" />
             <h4 class="sub">{t('Título en la 3DS')}</h4>

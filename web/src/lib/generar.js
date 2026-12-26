@@ -19,6 +19,19 @@ export function aplicarExtras(motor, extras) {
   for (const i of extras?.ips ?? []) motor.add_ips(i.data);
 }
 
+/** Imágenes del fondo automático: portada y título; si no hay, las que subió el usuario. */
+export function ponerImagenesFondo(motor, d) {
+  const poner = (tipo, datos) => {
+    try {
+      motor.set_file(tipo, datos ?? new Uint8Array());
+    } catch {
+      motor.set_file(tipo, new Uint8Array());
+    }
+  };
+  poner('portada', d.portada ?? d.iconoArchivo);
+  poner('titulo', d.titulo ?? d.bannerArchivo);
+}
+
 export function imagenIcono(d) {
   return d.iconoFuente === 'portada' ? d.portada : d.iconoFuente === 'archivo' ? d.iconoArchivo : null;
 }
@@ -41,6 +54,7 @@ export async function generarCia(d, avance) {
   motor.set_icon_image(imagenIcono(d) ?? new Uint8Array());
   motor.set_banner_image(imagenBanner(d) ?? new Uint8Array());
   aplicarExtras(motor, d.extras);
+  ponerImagenesFondo(motor, d);
   await aplicarFuenteBanner(motor, d.o);
   const cia = motor.export(d.rom, JSON.stringify(d.o));
   const rep = JSON.parse(motor.last_report());

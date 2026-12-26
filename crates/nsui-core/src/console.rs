@@ -183,10 +183,41 @@ pub fn export(p: &Project, assets: &Assets, gba_dbs: Option<&GbaDbs>) -> Result<
     export_generic(p, m, assets)
 }
 
+/// ¿El método dibuja la imagen del borde encima de todo, con un hueco que hay que abrir?
+/// (RetroArch 1.22 y mGBA directo; los RetroArch de 2017 no dibujan fondos en 3DS).
+pub fn usa_fondo(m: &MethodInfo) -> bool {
+    (m.kind == MethodKind::RetroArch && m.id.ends_with("_2026")) || m.id == "mgba_directo"
+}
+
+/// Rectángulo que ocupa el juego en la pantalla de arriba.
+pub fn area_juego(p: &Project) -> crate::fondo::Area {
+    let size = (p.retroarch.screen_width, p.retroarch.screen_height);
+    let (w, h) = if p.method == "mgba_directo" {
+        gba::mgba_directo_size(size)
+    } else {
+        let vc = p.method_info().map(|m| m.kind == MethodKind::VirtualConsole).unwrap_or(false);
+        let ov = if p.platform.checks_overscan() && !vc { Some((p.overscan, p.platform.recommended())) } else { None };
+        crate::retroarch::tamano_visible(size, p.platform.pixel_perfect(), ov)
+    };
+    ((400 - w) / 2, (240 - h) / 2, w, h)
+}
+
+/// Imagen del borde con el hueco del juego abierto, para los métodos de `usa_fondo`.
+pub fn fondo_con_hueco(p: &Project, assets: &Assets) -> Result<Option<RgbaImage>> {
+    if !usa_fondo(p.method_info()?) {
+        return Ok(None);
+    }
+    Ok(p.vc.border_image(assets)?.map(|mut i| {
+        crate::fondo::abrir_hueco(&mut i, area_juego(p));
+        i
+    }))
+}
+
 fn export_gba(p: &Project, m: &MethodInfo, assets: &Assets, dbs: Option<&GbaDbs>) -> Result<Export> {
     let method = match m.id {
         "mgba" | "mgba_2026" => GbaMethod::MgbaForwarder,
         "gpsp" | "gpsp_2026" => GbaMethod::GpspForwarder,
+        "mgba_directo" => GbaMethod::MgbaDirecto,
         _ => GbaMethod::VirtualConsole,
     };
     let mut g = GbaProject::new(p.rom.clone(), method);
@@ -218,6 +249,7 @@ fn export_gba(p: &Project, m: &MethodInfo, assets: &Assets, dbs: Option<&GbaDbs>
     g.apply_reboot_patch = p.gba_reset;
     [g.sleep_combo, g.wake_combo, g.reboot_combo] = p.gba_combos;
     g.bottom_screen = p.bottom_bin();
+    g.fondo = fondo_con_hueco(p, assets)?;
     g.legacy_product_code = p.legacy_product_code;
     let owned;
     let dbs = match dbs {
@@ -385,7 +417,13 @@ fn export_generic(p: &Project, m: &MethodInfo, assets: &Assets) -> Result<Export
             let overscan = if p.platform.checks_overscan() { Some((p.overscan, p.platform.recommended())) } else { None };
             let mut cfg = retroarch_cfg_ex(assets.text("retroarch_cfg")?, &p.retroarch, &internal, p.platform.pixel_perfect(), overscan);
             if m.id.ends_with("_2026") {
-                cfg = crate::retroarch::cfg_forwarder_2026(&cfg, &internal);
+                let (_, _, w, h) = area_juego(p);
+                let fondo = fondo_con_hueco(p, assets)?;
+                cfg = crate::retroarch::cfg_forwarder_2026(&cfg, &internal, (w, h), fondo.is_some());
+                if let Some(f) = fondo {
+                    base.set_romfs_file("nsui_fondo.png", vc::png_bytes(&f)?);
+                    base.set_romfs_file("nsui_fondo.cfg", crate::retroarch::FONDO_CFG.as_bytes().to_vec());
+                }
             }
             base.set_romfs_file("retroarch.cfg", cfg.into_bytes());
             base.set_romfs_file("internal_name.txt", internal.clone().into_bytes());
@@ -760,7 +798,7 @@ pub fn screen_presets(p: Platform, m: &MethodInfo) -> Vec<(u32, u32, &'static st
     let (rw, rh) = p.recommended();
     match (p, m.id) {
         (Platform::Snes, "snes9x_3ds") => vec![(pw, ph, "Píxel perfecto"), (292, 224, "Recomendada"), (400, 240, "Pantalla completa")],
-        (_, "virtuanes") => vec![(pw, ph, "Píxel perfecto"), (rw, rh, "Recomendada"), (400, 240, "Pantalla completa")],
+        (_, "virtuanes" | "mgba_directo") => vec![(pw, ph, "Píxel perfecto"), (rw, rh, "Recomendada"), (400, 240, "Pantalla completa")],
         _ => vec![(pw, ph, "Píxel perfecto"), (rw, rh, "Recomendada")],
     }
 }

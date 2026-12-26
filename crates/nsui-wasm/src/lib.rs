@@ -154,6 +154,8 @@ struct Options {
     /// "" = el de NSUI para el método, "none", nombre de recurso, "custom" o "gbc_color".
     border: String,
     border_color: String,
+    /// Estilo del fondo automático (`border` = "auto").
+    fondo_estilo: String,
     power_led: Option<bool>,
     colorization: String,
     palette_default: Vec<String>,
@@ -354,7 +356,7 @@ impl Engine {
             return Ok(());
         }
         match kind {
-            "border" | "bottom" => {
+            "border" | "bottom" | "portada" | "titulo" => {
                 load_image(data).map_err(js)?;
             }
             "neogeo_bios" => {
@@ -424,6 +426,7 @@ impl Engine {
             "kind": format!("{:?}", m.kind),
             "core_options": core,
             "borders": borders,
+            "fondo_estilos": nsui_core::fondo::Estilo::TODOS.iter().map(|(_, id, n)| serde_json::json!({ "id": id, "name": n })).collect::<Vec<_>>(),
             "default_border": default_border,
             "bottoms": bottoms,
             "functions": funcs,
@@ -432,27 +435,29 @@ impl Engine {
             "screens": screens,
             "features": {
                 // La VC de Game Gear y PC Engine no tiene opciones de pantalla en NSUI-Exp.
-                "screen": (p != Platform::Gba || ra) && !(vc && matches!(p, Platform::Gg | Platform::Pce)) && !matches!(p, Platform::Ps1 | Platform::Web | Platform::Arcade),
-                "bilinear": ra,
+                "screen": (p != Platform::Gba || ra || m.id == "mgba_directo") && !(vc && matches!(p, Platform::Gg | Platform::Pce)) && !matches!(p, Platform::Ps1 | Platform::Web | Platform::Arcade),
+                // mGBA directo solo maneja sus tres tamaños.
+                "screen_custom": m.id != "mgba_directo",
+                "bilinear": ra || m.id == "mgba_directo",
                 "rewind": ra,
-                "autosave": ra || homebrew,
+                "autosave": ra || homebrew || m.id == "mgba_directo",
                 "dark_filter": vc && !matches!(p, Platform::Snes | Platform::Gg | Platform::Pce),
                 "multisample": gbvc,
                 "power_led": gbvc,
                 "palettes": vc && p == Platform::Gb,
                 "gbc_border_color": vc && p == Platform::Gbc,
-                "border": gbvc || homebrew,
+                "border": gbvc || homebrew || console::usa_fondo(m),
                 "overscan": p.checks_overscan() && !vc,
                 "clips": p.checks_overscan() && vc,
                 "snes_volume": vc && p == Platform::Snes,
-                "bottom": !vc && m.id != "neo3ds",
+                "bottom": !vc && !matches!(m.id, "neo3ds" | "mgba_directo"),
                 "fds_bios": p == Platform::Fds && !vc,
-                "gba_bios": p == Platform::Gba && ra,
+                "gba_bios": p == Platform::Gba && !vc,
                 "gba_vc": p == Platform::Gba && vc,
                 "gba_sleep": p == Platform::Gba,
                 "vc_patch": vc && matches!(p, Platform::Gb | Platform::Gbc | Platform::Nes | Platform::Fds),
                 // neo3ds trae su propia pantalla de botones dentro del juego.
-                "mapping": !vc && m.id != "neo3ds",
+                "mapping": !vc && !matches!(m.id, "neo3ds" | "mgba_directo"),
                 "neogeo_bios": m.id == "neo3ds",
                 "download_play": vc && m.id == "vc" && matches!(p, Platform::Nes | Platform::Fds),
                 "ips": m.id != "neo3ds",
@@ -472,7 +477,16 @@ impl Engine {
     pub fn preview_border(&self, options: &str) -> Result<Vec<u8>, JsError> {
         let o: Options = serde_json::from_str(options).map_err(js)?;
         let p = self.project(Vec::new(), &o)?;
-        Ok(p.vc.border_image(&self.assets).map_err(js)?.map(|i| i.into_raw()).unwrap_or_default())
+        let m = p.method_info().map_err(js)?;
+        let img = if console::usa_fondo(m) { console::fondo_con_hueco(&p, &self.assets) } else { p.vc.border_image(&self.assets) };
+        Ok(img.map_err(js)?.map(|i| i.into_raw()).unwrap_or_default())
+    }
+
+    /// Rectángulo del juego en la pantalla de arriba: [x, y, ancho, alto].
+    pub fn game_area(&self, options: &str) -> Result<Vec<u32>, JsError> {
+        let o: Options = serde_json::from_str(options).map_err(js)?;
+        let (x, y, w, h) = console::area_juego(&self.project(Vec::new(), &o)?);
+        Ok(vec![x, y, w, h])
     }
 
     pub fn set_footer_font(&mut self, data: &[u8]) {
@@ -599,6 +613,7 @@ impl Engine {
                 None => pr.core_options.push((k.clone(), v.clone())),
             }
         }
+        let mut auto = false;
         let vco = &mut pr.vc;
         vco.dark_filter = o.dark_filter;
         vco.sound_multisample = o.sound_multisample.min(4);
@@ -606,6 +621,7 @@ impl Engine {
         match o.border.as_str() {
             "" => {}
             "none" => vco.border = vc::Border::None,
+            "auto" => auto = true,
             "custom" => {
                 vco.border = match self.files.get("border") {
                     Some(b) => vc::Border::Image(load_image(b).map_err(js)?),
@@ -683,6 +699,15 @@ impl Engine {
         }
         if o.use_banner_bin {
             pr.imported_banner = self.files.get("banner_bin").cloned();
+        }
+        if auto {
+            // Fondo hecho con la portada o la pantalla de título, ya con el hueco del juego.
+            let imagen = |k: &str| self.files.get(k).and_then(|b| load_image(b).ok());
+            let area = console::area_juego(&pr);
+            let numero = o.short_name.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+            let mut i = nsui_core::fondo::generar(nsui_core::fondo::Estilo::from_id(&o.fondo_estilo), imagen("portada").as_ref(), imagen("titulo").as_ref(), numero, area);
+            nsui_core::fondo::abrir_hueco(&mut i, area);
+            pr.vc.border = vc::Border::Image(i);
         }
         Ok(pr)
     }

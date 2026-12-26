@@ -128,7 +128,8 @@ const SNES_METHODS: &[MethodInfo] = &[
 const GBA_METHODS: &[MethodInfo] = &[
     m("vc", "Virtual Console", "base_cia_gba_vc", VirtualConsole, &[], "Recomendado. Funciona en Old y New 3DS. Hasta 32 MB."),
     m("mgba", "mGBA (RetroArch)", "base_cia_gba_mgba", RetroArch, MGBA, "Mejor en New 3DS."),
-    m("mgba_2026", "mGBA (RetroArch 1.22)", "base_cia_gba_mgba_2026", RetroArch, MGBA, "Nuevo (2026), en prueba."),
+    m("mgba_2026", "mGBA 0.11 (RetroArch 1.22)", "base_cia_gba_mgba_2026", RetroArch, MGBA, "Nuevo (2026), en prueba."),
+    m("mgba_directo", "mGBA 0.11 (sin RetroArch)", "base_cia_gba_mgba_directo", Standalone, &[], "mGBA oficial para 3DS, en prueba. Dentro del juego, X abre el menú (botones, sincronización) y Y cambia el tamaño de la pantalla. Mejor en New 3DS."),
     m("gpsp", "gpSP (RetroArch)", "base_cia_gba_gpsp", RetroArch, GPSP, "Experimental: puede reiniciar una Old 3DS."),
     m("gpsp_2026", "gpSP (RetroArch 1.22)", "base_cia_gba_gpsp_2026", RetroArch, GPSP, "Nuevo (2026): prueba si ya no reinicia la Old 3DS."),
 ];
