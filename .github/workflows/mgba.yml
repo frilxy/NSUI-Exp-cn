@@ -1,0 +1,86 @@
+# Compila mGBA (repositorio oficial, etiqueta fija) para 3DS en dos bases:
+#   base_cia_gba_mgba_2026     núcleo de mGBA dentro de RetroArch
+#   base_cia_gba_mgba_directo  mGBA para 3DS sin RetroArch (forwarders/parche_mgba.py)
+# No escribe en el repo: las bases quedan como artefactos para probarlas antes de subirlas.
+name: mGBA para 3DS
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - forwarders/parche_mgba.py
+      - .github/workflows/mgba.yml
+
+permissions:
+  contents: read
+
+env:
+  MGBA_TAG: "0.11.0"
+  RETROARCH_TAG: v1.22.2
+
+jobs:
+  retroarch:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm:latest
+    env:
+      CTRULIB: /opt/devkitpro/libctru
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: nsui
+          sparse-checkout: forwarders
+      - name: Descargar
+        run: |
+          apt-get update -qq && apt-get install -y -qq python3 git cmake > /dev/null
+          git clone -q --depth 1 --branch "$RETROARCH_TAG" https://github.com/libretro/RetroArch.git ra
+          git clone -q --depth 1 --branch "$MGBA_TAG" https://github.com/mgba-emu/mgba.git nucleo
+          echo "mGBA $MGBA_TAG $(git -C nucleo rev-parse --short HEAD)" | tee version.txt
+      - name: Compilar el núcleo
+        run: |
+          git config --global --add safe.directory '*'
+          cmake -S nucleo -B b -DCMAKE_TOOLCHAIN_FILE="$PWD/nucleo/src/platform/3ds/CMakeToolchain.txt" \
+            -DBUILD_LIBRETRO=ON -DSKIP_LIBRARY=ON -DBUILD_LTO=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build b --target mgba_libretro -j"$(nproc)"
+          find b -name 'mgba_libretro*' -maxdepth 2 -type f -exec ls -la {} \;
+          cp "$(find b -name 'mgba_libretro*.a' | head -1)" ra/libretro_ctr.a
+      - name: Compilar RetroArch
+        run: |
+          python3 nsui/forwarders/parche_retroarch.py ra
+          cd ra
+          chmod +x pkg/ctr/tools/makerom-linux pkg/ctr/tools/bannertool-linux || true
+          make -f Makefile.ctr -j"$(nproc)" DEVKITTOOLS=/opt/devkitpro/tools USE_CTRULIB_2=1 APP_TITLE="NSUI-Exp" APP_AUTHOR="NSUI-Exp" APP_PRODUCT_CODE="NSUI-EXP" retroarch_3ds.cia
+          cp retroarch_3ds.cia ../base_cia_gba_mgba_2026
+          /opt/devkitpro/devkitARM/bin/arm-none-eabi-nm -n -C retroarch_3ds.elf | grep -i " [tw] " | gzip -9 > ../simbolos.txt.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: base_cia_gba_mgba_2026
+          path: |
+            base_cia_gba_mgba_2026
+            version.txt
+            simbolos.txt.gz
+
+  directo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: nsui
+          sparse-checkout: forwarders
+      - name: Descargar y parchar
+        run: |
+          git clone -q --depth 1 --branch "$MGBA_TAG" https://github.com/mgba-emu/mgba.git mgba
+          echo "mGBA $MGBA_TAG $(git -C mgba rev-parse --short HEAD)" | tee version.txt
+          python3 nsui/forwarders/parche_mgba.py mgba
+      - name: Compilar con la imagen oficial de mGBA
+        run: |
+          docker run --rm -v "$PWD/mgba:/home/mgba/src" mgba/3ds
+          find mgba -name '*.cia' -o -name 'mgba*.elf' | xargs ls -la
+          cp "$(find mgba -name 'mgba.cia' | head -1)" base_cia_gba_mgba_directo
+          docker run --rm --entrypoint sh -v "$PWD/mgba:/home/mgba/src" mgba/3ds -c 'cd /home/mgba/src && $(ls /opt/devkitpro/devkitARM/bin/arm-none-eabi-nm) -n -C $(find . -name mgba.elf | head -1)' | grep -i " [tw] " | gzip -9 > simbolos.txt.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: base_cia_gba_mgba_directo
+          path: |
+            base_cia_gba_mgba_directo
+            version.txt
+            simbolos.txt.gz
