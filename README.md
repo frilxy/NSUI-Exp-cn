@@ -75,3 +75,11 @@ Español (por defecto), inglés, japonés y chino simplificado; se cambian desde
 La traducción al chino, el sistema de idiomas y el menú de la Virtual Console en chino son de
 [frilxy](https://github.com/frilxy/NSUI-Exp-cn). Las claves de los diccionarios
 (`web/src/lib/traducciones*.js`) son los textos en español: lo que falte se muestra en español.
+
+## Fondos automáticos
+
+`crates/nsui-core/src/fondo.rs` arma una imagen de 400×240 con la portada o la pantalla de título
+(estilos: pixel, desenfocada, patrón y portada a los lados). La usan la VC de GB/GBC, VirtuaNES, Snes9x,
+los forwarders de RetroArch 1.22 (overlay) y mGBA sin RetroArch (`forwarders/parche_mgba.py`).
+
+mGBA se compila desde su repositorio oficial con `.github/workflows/mgba.yml` (en una rama aparte).

@@ -89,6 +89,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             p.product_code = "TEST".into();
             p.short_name = format!("Prueba {}", plat.id());
             p.publisher = "NSUI-Exp".into();
+            // NSUI_FONDO=1: con fondo automático en los métodos que lo admiten.
+            if env::var("NSUI_FONDO").is_ok() && nsui_core::console::usa_fondo(m) {
+                let area = nsui_core::console::area_juego(&p);
+                p.vc.border = nsui_core::vc::Border::Image(nsui_core::fondo::generar(nsui_core::fondo::Estilo::Pixel, None, None, 7, area));
+            }
             let t = Instant::now();
             match export(&p, &assets, None) {
                 Ok(e) => {

@@ -93,6 +93,10 @@ export class Engine {
    */
   add_asset(name: string, data: Uint8Array): void;
   clear_ips(): void;
+  /**
+   * Rectángulo del juego en la pantalla de arriba: [x, y, ancho, alto].
+   */
+  game_area(options: string): Uint32Array;
   has_asset(name: string): boolean;
   ips_count(): number;
   /**
@@ -113,6 +117,7 @@ export interface InitOutput {
   readonly engine_asset_list_method: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly engine_clear_ips: (a: number) => void;
   readonly engine_export: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+  readonly engine_game_area: (a: number, b: number, c: number, d: number) => void;
   readonly engine_guess_name: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly engine_has_asset: (a: number, b: number, c: number) => number;
   readonly engine_has_file: (a: number, b: number, c: number) => number;
