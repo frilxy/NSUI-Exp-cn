@@ -158,7 +158,12 @@
       ...(!info.found_in_db && extra.name ? { found_in_db: true, db_name: extra.name } : {}),
     };
     const base = file.name.replace(/\.[^.]+$/, '');
-    const variantes = (info.db_name || '').split(' ~ ').map(sinParentesis).filter(Boolean);
+    // Se quitan los paréntesis antes de separar variantes: algunos nombres de arcade traen
+    // «(NGM-2500 ~ NGH-2500)» y separarlos antes los partía por la mitad (arreglo del fork NSUI-Exp-cn).
+    const variantes = sinParentesis(info.db_name || '')
+      .split(' ~ ')
+      .map((v) => v.trim())
+      .filter(Boolean);
     const plano = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, '');
     const nombre = variantes.find((v) => plano(base).includes(plano(v))) || variantes[0] || sinParentesis(base);
     const crc = parseInt(info.crc32, 16);
