@@ -1,18 +1,19 @@
 # Compila mGBA (repositorio oficial, etiqueta fija) para 3DS en dos bases:
 #   base_cia_gba_mgba_2026     núcleo de mGBA dentro de RetroArch
 #   base_cia_gba_mgba_directo  mGBA para 3DS sin RetroArch (forwarders/parche_mgba.py)
-# No escribe en el repo: las bases quedan como artefactos para probarlas antes de subirlas.
+# Guarda las bases en la rama donde se ejecuta. Conviene lanzarlo en una rama aparte, probar y luego unir.
 name: mGBA para 3DS
 
 on:
   workflow_dispatch:
   push:
+    branches-ignore: [main]
     paths:
       - forwarders/parche_mgba.py
       - .github/workflows/mgba.yml
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   MGBA_TAG: "0.11.0"
@@ -40,7 +41,7 @@ jobs:
           git config --global --add safe.directory '*'
           # En 3DS el núcleo abre la BIOS con vfs-fd.c, que CMake solo agrega al programa completo.
           grep -q 'SHARED ${CORE_SRC} ${RETRO_SRC} ${CORE_VFS_SRC})' nucleo/CMakeLists.txt
-          sed -i 's/SHARED ${CORE_SRC} ${RETRO_SRC} ${CORE_VFS_SRC})/SHARED ${CORE_SRC} ${RETRO_SRC} ${CORE_VFS_SRC} ${VFS_SRC})/' nucleo/CMakeLists.txt
+          sed -i 's/SHARED ${CORE_SRC} ${RETRO_SRC} ${CORE_VFS_SRC})/SHARED ${CORE_SRC} ${RETRO_SRC} ${CORE_VFS_SRC} ${CMAKE_CURRENT_SOURCE_DIR}\/src\/util\/vfs\/vfs-fd.c)/' nucleo/CMakeLists.txt
           cmake -S nucleo -B b -DCMAKE_TOOLCHAIN_FILE="$PWD/nucleo/src/platform/3ds/CMakeToolchain.txt" \
             -DBUILD_LIBRETRO=ON -DSKIP_LIBRARY=ON -DBUILD_LTO=OFF -DCMAKE_BUILD_TYPE=Release
           cmake --build b --target mgba_libretro -j"$(nproc)"
@@ -88,3 +89,40 @@ jobs:
             base_cia_gba_mgba_directo
             version.txt
             simbolos.txt.gz
+
+  guardar:
+    needs: [retroarch, directo]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: bases
+      - name: Copiar a recursos/ y actualizar manifest.json
+        run: |
+          mkdir -p simbolos
+          for d in bases/*/; do
+            n=$(basename "$d")
+            cp "$d/$n" recursos/ && cp "$d/simbolos.txt.gz" "simbolos/$n.txt.gz" && echo "$n: $(cat "$d/version.txt")"
+          done
+          rm -rf bases
+          python3 - <<'PY'
+          import os, hashlib, json
+          d = 'recursos'
+          files = []
+          for f in sorted(os.listdir(d)):
+              if f in ('manifest.json', 'LEEME.txt'):
+                  continue
+              b = open(os.path.join(d, f), 'rb').read()
+              files.append({'name': f, 'size': len(b), 'sha256': hashlib.sha256(b).hexdigest()})
+          json.dump({'version': 1, 'files': files}, open(os.path.join(d, 'manifest.json'), 'w'), indent=1)
+          PY
+      - name: Subir a esta rama
+        run: |
+          git config user.name "muguiwara23"
+          git config user.email "76593902+muguiwara23@users.noreply.github.com"
+          git add recursos simbolos
+          git diff --cached --quiet && { echo "sin cambios"; exit 0; }
+          git commit -m "Bases de mGBA ${MGBA_TAG} para 3DS"
+          git pull --rebase -q && git push
