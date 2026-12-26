@@ -135,12 +135,31 @@ fn draw(img: &mut RgbaImage, font: &FontRef, px: f32, text: &str, r: &Rect, gray
 
 /// Imagen de 256×64 del pie. `font` = TTF/OTF propio o `None` para la fuente incluida.
 pub fn render_footer(assets: &Assets, t: &FooterText, font: Option<&[u8]>) -> Result<RgbaImage> {
+    let propia = font.is_some();
     let font = FontRef::try_from_slice(font.unwrap_or(DEFAULT_FONT)).map_err(|_| Error::Invalid("fuente no válida".into()))?;
     let mut img = asset_image(assets, "footer_banner_preview")?;
     if t.line2.trim().is_empty() {
         let r = Rect { x: 93.0, y: 4.0, w: 159.0, h: 56.0 };
         let px = fit(&font, t.size1_pt, &t.line1, &r);
         draw(&mut img, &font, px, &t.line1, &r, t.brightness);
+    } else if propia {
+        // Fuentes CJK: tienen más alto de línea que la de NSUI, así que las dos líneas se tratan
+        // como un bloque centrado y se reducen por igual si no caben (de NSUI-Exp-cn, por frilxy).
+        let r1 = Rect { x: 93.0, y: 4.0, w: 159.0, h: 40.0 };
+        let r2 = Rect { x: 93.0, y: 44.0, w: 159.0, h: 18.0 };
+        let (mut px1, mut px2) = (fit(&font, t.size1_pt, &t.line1, &r1), fit(&font, t.size2_pt, &t.line2, &r2));
+        let (mut h1, mut h2) = (measure(&font, px1, &t.line1).1, measure(&font, px2, &t.line2).1);
+        let alto = 56.0;
+        if h1 + h2 > alto {
+            let k = alto / (h1 + h2);
+            px1 *= k;
+            px2 *= k;
+            h1 = measure(&font, px1, &t.line1).1;
+            h2 = measure(&font, px2, &t.line2).1;
+        }
+        let y = 4.0 + (alto - (h1 + h2)) / 2.0;
+        draw(&mut img, &font, px1, &t.line1, &Rect { x: 93.0, y, w: 159.0, h: h1 }, t.brightness);
+        draw(&mut img, &font, px2, &t.line2, &Rect { x: 93.0, y: y + h1, w: 159.0, h: h2 }, t.brightness);
     } else {
         let r1 = Rect { x: 93.0, y: 4.0, w: 159.0, h: 40.0 };
         let r2 = Rect { x: 93.0, y: 44.0, w: 159.0, h: 18.0 };

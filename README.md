@@ -68,3 +68,10 @@ scripts/build-reference.sh "/ruta/New Super Ultimate Injector for 3DS.exe"   # e
 ```
 
 Requiere dotnet SDK 8 y mono-devel (ensamblados de referencia .NET 4.8). La compilación es reproducible.
+
+## Idiomas
+
+Español (por defecto), inglés, japonés y chino simplificado; se cambian desde la barra superior.
+La traducción al chino, el sistema de idiomas y el menú de la Virtual Console en chino son de
+[frilxy](https://github.com/frilxy/NSUI-Exp-cn). Las claves de los diccionarios
+(`web/src/lib/traducciones*.js`) son los textos en español: lo que falte se muestra en español.
