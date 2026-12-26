@@ -46,10 +46,9 @@ cambiar("src/feature/gui/gui-runner.c", [
 ])
 
 cambiar("src/platform/3ds/main.c", [
-    ("static u32 _setupTex(int out, bool faded) {", r"""// NSUI-Exp: fondo alrededor del juego y valores iniciales del forwarder.
+    ("static bool core2;\n", "static bool core2;\n\n// NSUI-Exp: fondo alrededor del juego.\nstatic C3D_Tex nsuiFondo;\nstatic bool nsuiFondoListo = false;\n"),
+    ("static u32 _setupTex(int out, bool faded) {", r"""// NSUI-Exp: valores iniciales del forwarder.
 extern char nsuiCarpeta[192];
-static C3D_Tex nsuiFondo;
-static bool nsuiFondoListo = false;
 static unsigned nsuiPantalla = SM_PA_TOP;
 static unsigned nsuiFiltro = FM_LINEAR_3x;
 static int nsuiGuardar = 1;

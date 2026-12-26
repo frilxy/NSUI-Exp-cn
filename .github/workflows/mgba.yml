@@ -38,6 +38,9 @@ jobs:
       - name: Compilar el núcleo
         run: |
           git config --global --add safe.directory '*'
+          # En 3DS el núcleo abre la BIOS con vfs-fd.c, que CMake solo agrega al programa completo.
+          grep -q 'SHARED ${CORE_SRC} ${RETRO_SRC} ${CORE_VFS_SRC})' nucleo/CMakeLists.txt
+          sed -i 's/SHARED ${CORE_SRC} ${RETRO_SRC} ${CORE_VFS_SRC})/SHARED ${CORE_SRC} ${RETRO_SRC} ${CORE_VFS_SRC} ${VFS_SRC})/' nucleo/CMakeLists.txt
           cmake -S nucleo -B b -DCMAKE_TOOLCHAIN_FILE="$PWD/nucleo/src/platform/3ds/CMakeToolchain.txt" \
             -DBUILD_LIBRETRO=ON -DSKIP_LIBRARY=ON -DBUILD_LTO=OFF -DCMAKE_BUILD_TYPE=Release
           cmake --build b --target mgba_libretro -j"$(nproc)"
