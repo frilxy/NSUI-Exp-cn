@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod envio;
+mod parches;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -201,7 +202,7 @@ fn main() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![paleta_lospec, sitio_config, configurar_sitio, guardar_descarga, recursos_locales,
+        .invoke_handler(tauri::generate_handler![paleta_lospec, parches::abrir_enlace, parches::parches_en_descargas, parches::leer_parche, sitio_config, configurar_sitio, guardar_descarga, recursos_locales,
             envio::envio_nuevo, envio::envio_agregar, envio::envio_iniciar, envio::envio_fbi, envio::envio_estado, envio::envio_detener])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar NSUI-Exp");

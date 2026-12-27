@@ -91,4 +91,9 @@ mGBA se compila desde su repositorio oficial con `.github/workflows/mgba.yml` (e
   cargan de una en una por su API, con el enlace que pegue el usuario: sus términos no permiten copiar el catálogo.
 - `crates/nsui-core/src/parches.rs`: IPS, BPS, UPS, APS de GBA y xdelta, también dentro de un .zip. Se aplican a la
   ROM antes de armar el CIA. Comparado contra RomPatcher.js y xdelta3.
-- `web/src/lib/parches-color.js`: enlaces a parches a color. No se descargan solos.
+- `web/src/lib/parches-color.js` y `BuscarParches.svelte`: buscador de parches. Abre en el navegador una búsqueda de
+  Google limitada a romhacking.net y romhack.ing (por nombre, o por el CRC32 de la ROM) o el buscador del sitio.
+  No descarga nada de esos sitios. En escritorio, `desktop/src-tauri/src/parches.rs` avisa cuando llega un parche a
+  Descargas y ofrece aplicarlo.
+- `web/public/parches.json`: lista de parches recomendados. Se edita ahí y la app de escritorio la lee de la web, sin
+  tener que sacar otra versión.

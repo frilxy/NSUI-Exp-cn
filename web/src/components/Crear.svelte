@@ -581,7 +581,7 @@
           {:else if pestana === 'pantalla'}
             <Opciones bind:o bind:extras {plat} {motor} {mo} seccion="pantalla" imagenJuego={bannerFuente === 'archivo' ? bannerArchivo : titulo} {captura} {imagenesFondo} {rom} nombres={[info?.db_name, romNombre, o.short_name]} {alParchar} />
           {:else}
-            <Opciones bind:o bind:extras {plat} {motor} {mo} seccion="avanzado" {rom} {alParchar} />
+            <Opciones bind:o bind:extras {plat} {motor} {mo} seccion="avanzado" {rom} {alParchar} nombres={[info?.db_name, romNombre, o.short_name]} crc={info?.crc32 ?? ''} />
             <h4 class="sub">{t('Título en la 3DS')}</h4>
             <div class="rejilla">
               <label>{t('Versión')} <small>{t('menor.micro')}</small>

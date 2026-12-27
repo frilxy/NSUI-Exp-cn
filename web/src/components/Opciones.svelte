@@ -1,7 +1,8 @@
 <script>
   import { t, trMensaje, traducirFuncion } from '../lib/i18n.svelte.js';
   import { colorear, filtrar, leerTonos, GRISES } from '../lib/paletas.js';
-  import { parcheDeColor } from '../lib/parches-color.js';
+  import { parcheRecomendado, sePuedeBuscar } from '../lib/parches-color.js';
+  import BuscarParches from './BuscarParches.svelte';
   import Paletas from './Paletas.svelte';
 
   // Opciones del método elegido: las mismas que el «Editor de opciones de contenido»
@@ -9,7 +10,7 @@
   // `extras` = archivos del usuario guardados en el proyecto: {files: {tipo: {name, data}}, ips: [{name, data}]}.
   // `seccion`: 'pantalla' | 'avanzado' (pestañas del editor); sin ella se muestra todo.
   // `imagenJuego`: la pantalla de título (PNG/JPG) para la vista previa de la pantalla de arriba.
-  let { o = $bindable(), plat, motor, mo, extras = $bindable(), seccion = '', imagenJuego = null, captura = null, imagenesFondo = 0, rom = null, nombres = [], alParchar = () => {} } = $props();
+  let { o = $bindable(), plat, motor, mo, extras = $bindable(), seccion = '', imagenJuego = null, captura = null, imagenesFondo = 0, rom = null, nombres = [], crc = '', alParchar = () => {} } = $props();
   const ver = (x) => !seccion || seccion === x;
 
   let mensaje = $state('');
@@ -81,7 +82,41 @@
       mensaje = trMensaje(e?.message ?? e);
     }
   }
-  const parcheColor = $derived(o.platform === 'gb' && !ips ? parcheDeColor(...nombres) : null);
+  const parcheColor = $derived(o.platform === 'gb' && !ips ? parcheRecomendado('gb', ...nombres) : null);
+
+  /** Revisa un parche recién descargado sin agregarlo. null = el archivo no trae parches. */
+  function revisarParche(archivo, datos) {
+    let lista;
+    try {
+      lista = JSON.parse(motor.constructor.patch_list(archivo, datos));
+    } catch {
+      return null;
+    }
+    if (lista.length > 1 || !rom) return { lista };
+    try {
+      motor.add_ips(motor.constructor.patch_extract(archivo, datos, 0));
+      motor.patched_info(o.platform, rom);
+      return { lista };
+    } catch (e) {
+      return { lista, error: String(e?.message ?? e) };
+    } finally {
+      motor.clear_ips();
+      for (const p of extras?.ips ?? []) motor.add_ips(p.data);
+    }
+  }
+  function agregarParche(archivo, datos) {
+    mensaje = '';
+    try {
+      abrirParche(archivo, datos);
+    } catch (e) {
+      mensaje = trMensaje(e?.message ?? e);
+    }
+  }
+  async function soltarParche(e) {
+    e.preventDefault();
+    const file = e.dataTransfer?.files?.[0];
+    if (file) agregarParche(file.name, new Uint8Array(await file.arrayBuffer()));
+  }
 
   function quitar(tipo) {
     if (tipo === 'ips') {
@@ -424,7 +459,8 @@
       <summary>{t('Parches, BIOS e ícono/banner propios')}</summary>
       <div class="archivos">
         {#if f.ips !== false}
-        <div>
+        {#if sePuedeBuscar(o.platform)}<BuscarParches consola={o.convertido ? 'gb' : o.platform} {nombres} {crc} revisar={revisarParche} aplicar={agregarParche} />{/if}
+        <div role="group" aria-label={t('Parches')} ondragover={(e) => e.preventDefault()} ondrop={soltarParche}>
           <b>{t('Parches')}</b> <span class="muted">{ips ? t(ips > 1 ? '{n} cargados (se aplican en orden)' : '{n} cargado (se aplican en orden)', { n: ips }) : t('ninguno')}</span>
           <label class="archivo">{t('Agregar parche…')}<input type="file" accept=".ips,.ebp,.bps,.ups,.aps,.xdelta,.vcdiff,.zip" hidden onchange={cargar('ips')} /></label>
           {#if ips}<button onclick={() => quitar('ips')}>{t('Quitar')}</button> <span class="muted">{extras.ips.map((p) => p.name).join(' · ')}</span>{/if}
