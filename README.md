@@ -10,11 +10,15 @@ Continuación de *New Super Ultimate Injector for 3DS* (beta 27) de **Asdolo**, 
 
 [**Abrir en el navegador**](https://nsui-exp-web.vercel.app) · [**Descargar para Windows, Linux y Mac**](https://github.com/muguiwara23/NSUI-Exp/releases/tag/escritorio)
 
-Español · English · 日本語 · 简体中文
+**Español** · [English](README.en.md)
 
 <img src="docs/img/biblioteca.webp" alt="Biblioteca de proyectos con una tarjeta por consola">
 
 </div>
+
+> [!IMPORTANT]
+> **Usa solo ROMs tuyas, sacadas de tu propio juego original. No apoyamos la piratería.**
+> NSUI-Exp no incluye juegos, no los descarga ni dice dónde conseguirlos. No pidas ni compartas ROMs en este repositorio.
 
 ## Qué hace
 
@@ -30,7 +34,7 @@ Español · English · 日本語 · 简体中文
 
 ## Cómo se usa
 
-1. Arrastra tu juego a la biblioteca. El programa reconoce la consola y busca la portada.
+1. Arrastra la ROM de tu juego original a la biblioteca. El programa reconoce la consola y busca la portada.
 2. Revisa el nombre, el ícono y el banner, y elige el método.
 3. Pulsa **Generar CIA**.
 4. Instálalo en tu 3DS con FBI: por la tarjeta SD, o con **Instalar en 3DS** en la versión de escritorio.
@@ -140,8 +144,7 @@ una foto de la pantalla.
 
 La lista completa está en el programa, en **Ayuda → Acerca de NSUI-Exp**.
 
-Proyecto de fans, sin relación con Nintendo ni con los dueños de los juegos. No incluye juegos: necesitas las ROMs de los
-que ya tengas. Los nombres y las imágenes de los juegos pertenecen a sus dueños y aparecen solo como ejemplo.
+Proyecto de fans, sin relación con Nintendo ni con los dueños de los juegos. Los nombres y las imágenes de los juegos pertenecen a sus dueños y aparecen solo como ejemplo.
 
 ---
 
@@ -219,7 +222,7 @@ mGBA se compila desde su repositorio oficial con `.github/workflows/mgba.yml` (e
   sobre una captura (libretro-thumbnails). Las de Nintendo salen de las tablas de Gambatte. Las de Lospec se
   cargan de una en una por su API, con el enlace que pegue el usuario: sus términos no permiten copiar el catálogo.
 - `crates/nsui-core/src/parches.rs`: IPS, BPS, UPS, APS de GBA y xdelta, también dentro de un .zip. Se aplican a la
-  ROM antes de armar el CIA. Comparado contra RomPatcher.js y xdelta3.
+  ROM antes de armar el CIA. Comparado contra RomPatcher.js y xdelta3 (menos APS).
 - `web/src/lib/parches-color.js` y `BuscarParches.svelte`: buscador de parches. Abre en el navegador una búsqueda de
   Google limitada a romhacking.net y romhack.ing (por nombre, o por el CRC32 de la ROM) o el buscador del sitio.
   No descarga nada de esos sitios. En escritorio, `desktop/src-tauri/src/parches.rs` avisa cuando llega un parche a

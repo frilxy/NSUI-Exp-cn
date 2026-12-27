@@ -805,6 +805,7 @@ export const TEXTOS = {
   "Mejoras y correcciones": "改良・修正",
   "Todos": "すべて",
   "enlace no válido": "無効なリンクです",
+  "Desconocido": "不明",
   "Para mi ROM exacta": "自分のROMに合うもの",
 };
 

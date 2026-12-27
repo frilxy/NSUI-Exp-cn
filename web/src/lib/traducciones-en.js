@@ -805,6 +805,7 @@ export const TEXTOS = {
   "Mejoras y correcciones": "Improvements and fixes",
   "Todos": "All",
   "enlace no válido": "invalid link",
+  "Desconocido": "Unknown",
   "Para mi ROM exacta": "For my exact ROM",
 };
 

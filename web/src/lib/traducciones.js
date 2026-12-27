@@ -501,5 +501,6 @@ export const UI = {
   "Mejoras y correcciones": "改进与修复",
   "Todos": "全部",
   "enlace no válido": "无效链接",
+  "Desconocido": "未知",
   "Para mi ROM exacta": "适用于我的 ROM",
 };
