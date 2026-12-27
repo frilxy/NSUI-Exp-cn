@@ -22,7 +22,15 @@ export class Engine {
    * Nombre oficial adivinado por el nombre del archivo (PS1), o "" si no hay.
    */
   guess_name(platform_id: string, file_name: string): string;
+  /**
+   * Nombres de los parches de un archivo (uno suelto o los de un .zip), en JSON.
+   */
+  static patch_list(nombre: string, data: Uint8Array): string;
   last_report(): string;
+  /**
+   * Cómo queda la ROM con los parches cargados (JSON {size, crc32, cgb}). Falla si alguno no corresponde.
+   */
+  patched_info(platform_id: string, rom: Uint8Array): string;
   /**
    * Ícono de 48×48 en RGBA.
    */
@@ -32,6 +40,11 @@ export class Engine {
    * Cartuchos: por CRC32; PS1: por el nombre oficial (el que da `guess_name`).
    */
   release_info(platform_id: string, crc: string, name: string): string;
+  static patch_extract(nombre: string, data: Uint8Array, i: number): Uint8Array;
+  /**
+   * Paletas con los colores de la portada (JSON: [{id, tonos: [fondo, objetos 0, objetos 1]}]).
+   */
+  cover_palettes(): string;
   /**
    * ¿Este nombre de archivo es un recurso que usa NSUI-Exp?
    */
@@ -116,6 +129,7 @@ export interface InitOutput {
   readonly engine_asset_list: (a: number, b: number, c: number, d: number) => void;
   readonly engine_asset_list_method: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly engine_clear_ips: (a: number) => void;
+  readonly engine_cover_palettes: (a: number, b: number) => void;
   readonly engine_export: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly engine_game_area: (a: number, b: number, c: number, d: number) => void;
   readonly engine_guess_name: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -128,6 +142,9 @@ export interface InitOutput {
   readonly engine_missing: (a: number, b: number, c: number, d: number) => void;
   readonly engine_missing_method: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly engine_new: () => number;
+  readonly engine_patch_extract: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+  readonly engine_patch_list: (a: number, b: number, c: number, d: number, e: number) => void;
+  readonly engine_patched_info: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly engine_platform_for_extension: (a: number, b: number, c: number) => void;
   readonly engine_platforms: (a: number) => void;
   readonly engine_preview_banner: (a: number, b: number, c: number, d: number) => void;

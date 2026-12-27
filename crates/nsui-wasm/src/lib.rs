@@ -156,6 +156,7 @@ struct Options {
     border_color: String,
     /// Estilo del fondo automático (`border` = "auto").
     fondo_estilo: String,
+    filtro_oscuro: u8,
     power_led: Option<bool>,
     colorization: String,
     palette_default: Vec<String>,
@@ -376,11 +377,46 @@ impl Engine {
 
     /// Parches IPS, en orden.
     pub fn add_ips(&mut self, data: &[u8]) -> Result<(), JsError> {
-        if data.len() < 8 || &data[..5] != b"PATCH" {
-            return Err(JsError::new("No es un parche IPS (falta la marca PATCH)."));
-        }
-        self.ips.push(data.to_vec());
+        // Pasa por `abrir` para que dé el mismo error que al elegir el archivo.
+        let mut v = nsui_core::parches::abrir("", data).map_err(js)?;
+        self.ips.push(v.swap_remove(0).1);
         Ok(())
+    }
+
+    /// Nombres de los parches de un archivo (uno suelto o los de un .zip), en JSON.
+    pub fn patch_list(nombre: &str, data: &[u8]) -> Result<String, JsError> {
+        let v: Vec<String> = nsui_core::parches::abrir(nombre, data).map_err(js)?.into_iter().map(|(n, _)| n).collect();
+        Ok(serde_json::to_string(&v).unwrap())
+    }
+
+    pub fn patch_extract(nombre: &str, data: &[u8], i: usize) -> Result<Vec<u8>, JsError> {
+        let mut v = nsui_core::parches::abrir(nombre, data).map_err(js)?;
+        if i >= v.len() {
+            return Err(JsError::new("ese .zip no trae ningún parche"));
+        }
+        Ok(v.swap_remove(i).1)
+    }
+
+    /// Cómo queda la ROM con los parches cargados (JSON {size, crc32, cgb}). Falla si alguno no corresponde.
+    pub fn patched_info(&self, platform_id: &str, rom: &[u8]) -> Result<String, JsError> {
+        let snes = platform(platform_id)? == Platform::Snes;
+        let mut r = rom.to_vec();
+        for p in &self.ips {
+            r = if snes { nsui_core::parches::aplicar_snes(&r, p) } else { nsui_core::parches::aplicar(&r, p) }.map_err(js)?;
+        }
+        Ok(serde_json::json!({ "size": r.len(), "crc32": format!("{:08X}", crc32fast_hash(&r)), "cgb": r.get(0x143).is_some_and(|b| b & 0x80 != 0) }).to_string())
+    }
+
+    /// Paletas con los colores de la portada (JSON: [{id, tonos: [fondo, objetos 0, objetos 1]}]).
+    pub fn cover_palettes(&self) -> String {
+        let img = ["portada", "titulo"].iter().find_map(|k| self.files.get(*k).and_then(|b| load_image(b).ok()));
+        let v: Vec<serde_json::Value> = img
+            .map(|i| nsui_core::fondo::paletas_de_portada(&i))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, t)| serde_json::json!({ "id": id, "tonos": t.map(|p| p.map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]))) }))
+            .collect();
+        serde_json::to_string(&v).unwrap()
     }
 
     pub fn clear_ips(&mut self) {
@@ -445,6 +481,11 @@ impl Engine {
                 "multisample": gbvc,
                 "power_led": gbvc,
                 "palettes": vc && p == Platform::Gb,
+                "paletas": console::usa_paletas(p, m),
+                // Filtro Oscuro: con niveles, el de la VC (sí o no) o el de la VC de GBA.
+                "filtro": if console::usa_filtro(p, m) { "niveles" } else if vc && matches!(p, Platform::Gbc | Platform::Nes | Platform::Fds) { "vc" } else if vc && p == Platform::Gba { "gba" } else { "" },
+                // ¿Oscurece según la luz de cada color, o parejo?
+                "filtro_luz": p == Platform::Gb && vc || m.id == "gambatte_2026",
                 "gbc_border_color": vc && p == Platform::Gbc,
                 "border": gbvc || homebrew || console::usa_fondo(m),
                 "overscan": p.checks_overscan() && !vc,
@@ -478,7 +519,7 @@ impl Engine {
         let o: Options = serde_json::from_str(options).map_err(js)?;
         let p = self.project(Vec::new(), &o)?;
         let m = p.method_info().map_err(js)?;
-        let img = if console::usa_fondo(m) { console::fondo_con_hueco(&p, &self.assets) } else { p.vc.border_image(&self.assets) };
+        let img = if console::usa_fondo(m) { console::fondo_con_hueco(&p, &self.assets, true) } else { p.vc.border_image(&self.assets) };
         Ok(img.map_err(js)?.map(|i| i.into_raw()).unwrap_or_default())
     }
 
@@ -586,6 +627,7 @@ impl Engine {
         }
         pr.retroarch.bilinear_filter = o.bilinear.unwrap_or(true);
         pr.retroarch.rewind = o.rewind;
+        pr.filtro_oscuro = o.filtro_oscuro.min(3);
         pr.retroarch.auto_save_and_load = o.autosave.unwrap_or(true);
         let d = Overscan::default();
         pr.overscan = Overscan {
@@ -706,7 +748,7 @@ impl Engine {
             let area = console::area_juego(&pr);
             let numero = o.short_name.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
             let mut i = nsui_core::fondo::generar(nsui_core::fondo::Estilo::from_id(&o.fondo_estilo), imagen("portada").as_ref(), imagen("titulo").as_ref(), numero, area);
-            nsui_core::fondo::abrir_hueco(&mut i, area);
+            nsui_core::fondo::abrir_hueco(&mut i, area, 0);
             pr.vc.border = vc::Border::Image(i);
         }
         Ok(pr)

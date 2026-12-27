@@ -8,6 +8,7 @@ export const engine_add_ips: (a: number, b: number, c: number, d: number) => voi
 export const engine_asset_list: (a: number, b: number, c: number, d: number) => void;
 export const engine_asset_list_method: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const engine_clear_ips: (a: number) => void;
+export const engine_cover_palettes: (a: number, b: number) => void;
 export const engine_export: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const engine_game_area: (a: number, b: number, c: number, d: number) => void;
 export const engine_guess_name: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -20,6 +21,9 @@ export const engine_method_options: (a: number, b: number, c: number, d: number,
 export const engine_missing: (a: number, b: number, c: number, d: number) => void;
 export const engine_missing_method: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const engine_new: () => number;
+export const engine_patch_extract: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const engine_patch_list: (a: number, b: number, c: number, d: number, e: number) => void;
+export const engine_patched_info: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const engine_platform_for_extension: (a: number, b: number, c: number) => void;
 export const engine_platforms: (a: number) => void;
 export const engine_preview_banner: (a: number, b: number, c: number, d: number) => void;

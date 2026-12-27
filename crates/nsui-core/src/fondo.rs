@@ -301,11 +301,67 @@ pub fn generar(estilo: Estilo, portada: Option<&RgbaImage>, titulo: Option<&Rgba
     out
 }
 
-/// Deja transparente el rectángulo del juego.
-pub fn abrir_hueco(img: &mut RgbaImage, area: Area) {
+/// Paleta de Game Boy: fondo, objetos 0 y objetos 1, del tono más claro al más oscuro.
+pub type Paleta = [[[u8; 3]; 4]; 3];
+
+/// Filtro Oscuro por nivel (0 a 3): cuánto se oscurece el blanco, en %. Son valores que
+/// también acepta la opción «Dark Filter Level» de Gambatte.
+pub const FILTRO_LUZ: [u32; 4] = [0, 20, 35, 50];
+/// Filtro Oscuro parejo (0 a 3): opacidad de la capa negra sobre el juego.
+pub const FILTRO_CAPA: [u8; 4] = [0, 38, 71, 102];
+
+/// Oscurece un color según su luminosidad (misma fórmula que Gambatte): el blanco baja mucho
+/// y los tonos oscuros casi nada.
+pub fn oscurecer(c: [u8; 3], nivel: u8) -> [u8; 3] {
+    let luma = (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.0;
+    let f = 1.0 - FILTRO_LUZ[nivel.min(3) as usize] as f32 * 0.01 * luma;
+    c.map(|v| (v as f32 * f).round() as u8)
+}
+
+/// Cuatro tonos con el color de `c`, sin blanco puro.
+fn escala(c: C) -> [[u8; 3]; 4] {
+    [208.0, 142.0, 76.0, 24.0].map(|meta: f32| {
+        let mx = c.iter().cloned().fold(1.0, f32::max);
+        let k = (meta / lum(c).max(1.0)).min(255.0 / mx);
+        let s = c.map(|v| v * k);
+        let l = lum(s);
+        let r = if l < meta { mezcla(s, [255.0; 3], (meta - l) / (255.0 - l)) } else { s };
+        r.map(|v| v.round().clamp(0.0, 255.0) as u8)
+    })
+}
+
+/// Paletas para un juego en blanco y negro con los colores de su portada: (id, paleta).
+pub fn paletas_de_portada(img: &RgbaImage) -> Vec<(&'static str, Paleta)> {
+    let pal = paleta(&sin_franja(img), 8);
+    let a = acento(&pal);
+    let tono = |c: C| {
+        let (x, y) = (c[0] - 0.5 * (c[1] + c[2]), 0.866 * (c[1] - c[2]));
+        y.atan2(x)
+    };
+    let viveza = |c: C| c.iter().cloned().fold(0.0, f32::max) - c.iter().cloned().fold(255.0, f32::min);
+    let lejos = |c: C| {
+        let d = (tono(c) - tono(a)).abs();
+        d.min(std::f32::consts::TAU - d)
+    };
+    // Segundo color: el más vivo que se distinga del primero; si no hay, el complementario suave.
+    let b = pal
+        .iter()
+        .map(|p| p.0)
+        .filter(|c| viveza(*c) > 36.0 && lejos(*c) > 0.7)
+        .max_by(|x, y| viveza(*x).total_cmp(&viveza(*y)))
+        .unwrap_or_else(|| mezcla([255.0 - a[0], 255.0 - a[1], 255.0 - a[2]], [128.0; 3], 0.4));
+    let (ea, eb) = (escala(a), escala(b));
+    let dos = [ea[0], ea[1], eb[2], eb[3]];
+    // En la de personajes, el escenario va apagado para que ellos resalten.
+    let suave = escala(ajustar(a, 0.55, 1.0));
+    vec![("portada", [ea; 3]), ("portada2", [dos; 3]), ("portada3", [suave, eb, ea])]
+}
+
+/// Deja el rectángulo del juego transparente (`capa` = 0) o con una capa negra encima.
+pub fn abrir_hueco(img: &mut RgbaImage, area: Area, capa: u8) {
     for y in area.1..(area.1 + area.3).min(img.height()) {
         for x in area.0..(area.0 + area.2).min(img.width()) {
-            img.put_pixel(x, y, Rgba([0, 0, 0, 0]));
+            img.put_pixel(x, y, Rgba([0, 0, 0, capa]));
         }
     }
 }
@@ -349,12 +405,26 @@ mod pruebas {
                     assert_eq!(i.dimensions(), (400, 240));
                     assert!(i.pixels().all(|p| p[3] == 255));
                     assert_eq!(i, generar(e, a, b, 0x1234_5678, area));
-                    abrir_hueco(&mut i, area);
+                    abrir_hueco(&mut i, area, 0);
                     let huecos = i.pixels().filter(|p| p[3] == 0).count() as u32;
                     assert_eq!(huecos, area.2 * area.3);
                 }
             }
         }
+    }
+
+    #[test]
+    fn paletas_ordenadas_y_sin_blanco_puro() {
+        for (_, p) in paletas_de_portada(&portada()) {
+            for t in p {
+                let l = t.map(|c| lum(c.map(|v| v as f32)));
+                assert!(l.windows(2).all(|w| w[0] > w[1] + 30.0), "{l:?}");
+                assert!(l[0] < 225.0);
+            }
+        }
+        assert_eq!(oscurecer([255, 255, 255], 3), [128, 128, 128]);
+        assert_eq!(oscurecer([0, 0, 0], 3), [0, 0, 0]);
+        assert_eq!(oscurecer([200, 10, 90], 0), [200, 10, 90]);
     }
 
     #[test]

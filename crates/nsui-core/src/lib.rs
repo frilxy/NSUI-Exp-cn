@@ -10,6 +10,7 @@ pub mod console;
 pub mod core_options;
 pub mod db;
 pub mod fondo;
+pub mod parches;
 pub mod footer;
 pub mod gba;
 pub mod gfx;

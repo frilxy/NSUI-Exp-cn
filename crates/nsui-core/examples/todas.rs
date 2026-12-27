@@ -89,6 +89,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             p.product_code = "TEST".into();
             p.short_name = format!("Prueba {}", plat.id());
             p.publisher = "NSUI-Exp".into();
+            // NSUI_FILTRO=1..3: con Filtro Oscuro.
+            p.filtro_oscuro = env::var("NSUI_FILTRO").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
             // NSUI_FONDO=1: con fondo automático en los métodos que lo admiten.
             if env::var("NSUI_FONDO").is_ok() && nsui_core::console::usa_fondo(m) {
                 let area = nsui_core::console::area_juego(&p);

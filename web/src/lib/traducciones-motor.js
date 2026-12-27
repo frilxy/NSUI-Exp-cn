@@ -522,4 +522,5 @@ export const REGLAS = [
   [/^usa una compresión que no se admite \((\d+)\); vuelve a comprimirlo como \.zip normal$/, "使用了不支持的压缩方式（$1）；请重新压缩为普通 .zip"],
   [/^el nombre del romset «(.+)» es demasiado largo para esta base de FB Alpha \(máximo (\d+) caracteres contando «\.zip»\)$/, "romset 名称“$1”对此 FB Alpha 基底来说过长（包括“.zip”最多 $2 个字符）"],
   [/^No se pudo conectar con el sitio: (.+)$/, "无法连接到站点：$1"],
+  [/^este parche es para otra versión del juego: necesita la ROM con CRC32 (\w+) y la tuya es (\w+)$/, "此补丁适用于其他版本：需要 CRC32 为 $1 的 ROM，而你的是 $2"],
 ];

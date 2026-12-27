@@ -60,6 +60,8 @@ pub struct Project {
     pub gba_sleep: bool,
     pub gba_reset: bool,
     pub gba_combos: [u32; 3],
+    /// Filtro Oscuro, de 0 (apagado) a 3 (fuerte), en los métodos de `usa_filtro`.
+    pub filtro_oscuro: u8,
 }
 
 impl Project {
@@ -110,6 +112,7 @@ impl Project {
             gba_sleep: false,
             gba_reset: false,
             gba_combos: [gba::sleephack::DEFAULT_SLEEP, gba::sleephack::DEFAULT_WAKE_UP, gba::sleephack::DEFAULT_HARD_RESET],
+            filtro_oscuro: 0,
         }
     }
 
@@ -202,13 +205,60 @@ pub fn area_juego(p: &Project) -> crate::fondo::Area {
     ((400 - w) / 2, (240 - h) / 2, w, h)
 }
 
-/// Imagen del borde con el hueco del juego abierto, para los métodos de `usa_fondo`.
-pub fn fondo_con_hueco(p: &Project, assets: &Assets) -> Result<Option<RgbaImage>> {
+/// ¿El Filtro Oscuro tiene niveles en este método? (La VC de GBC, NES y GBA trae el suyo.)
+pub fn usa_filtro(p: Platform, m: &MethodInfo) -> bool {
+    usa_fondo(m) || (p == Platform::Gb && m.kind == MethodKind::VirtualConsole)
+}
+
+/// ¿Se puede elegir la paleta de un juego en blanco y negro?
+pub fn usa_paletas(p: Platform, m: &MethodInfo) -> bool {
+    p == Platform::Gb && (m.kind == MethodKind::VirtualConsole || m.id == "gambatte_2026")
+}
+
+/// Paleta propia (`palettes/default.pal`) y Filtro Oscuro de Gambatte. El filtro del núcleo no
+/// toca las paletas propias, así que ahí va aplicado en los colores.
+fn opciones_gambatte(p: &Project, opts: String, base: &mut BaseCia) -> String {
+    const CLAVE: &str = "gambatte_gb_colorization";
+    let modo = p.core_options.iter().find(|(k, _)| k == CLAVE).map(|(_, v)| v.as_str()).unwrap_or("disabled");
+    let nivel = p.filtro_oscuro.min(3);
+    let mut out = opts;
+    if p.platform == Platform::Gb && (modo == "custom" || (modo == "disabled" && nivel > 0)) {
+        const GRIS: [[u8; 3]; 4] = [[255; 3], [170; 3], [85; 3], [0; 3]];
+        let t = if modo == "custom" { [p.vc.bg_palette, p.vc.obj0_palette, p.vc.obj1_palette] } else { [GRIS; 3] };
+        let mut pal = String::from("[General]\n");
+        for (nombre, tonos) in ["Background", "Sprite%201", "Sprite%202"].iter().zip(t) {
+            for (i, c) in tonos.iter().enumerate() {
+                let c = crate::fondo::oscurecer(*c, nivel);
+                pal.push_str(&format!("{nombre}{i}={}\n", (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32));
+            }
+        }
+        base.set_romfs_file("palettes/default.pal", pal.into_bytes());
+        out = out.lines().filter(|l| !l.starts_with(CLAVE)).map(|l| format!("{l}\n")).collect::<String>() + CLAVE + " = \"custom\"\n";
+    }
+    if nivel > 0 {
+        out = out.trim_end().to_string() + &format!("\ngambatte_dark_filter_level = \"{}\"\n", crate::fondo::FILTRO_LUZ[nivel as usize]);
+    }
+    out
+}
+
+/// Imagen del borde con el hueco del juego abierto, para los métodos de `usa_fondo`. El Filtro
+/// Oscuro es una capa sobre el juego, salvo en Gambatte (lo hace el núcleo) y en mGBA sin
+/// RetroArch (baja el brillo; con `vista` se dibuja para la vista previa).
+pub fn fondo_con_hueco(p: &Project, assets: &Assets, vista: bool) -> Result<Option<RgbaImage>> {
     if !usa_fondo(p.method_info()?) {
         return Ok(None);
     }
-    Ok(p.vc.border_image(assets)?.map(|mut i| {
-        crate::fondo::abrir_hueco(&mut i, area_juego(p));
+    let capa = match p.method.as_str() {
+        "gambatte_2026" => 0,
+        "mgba_directo" if !vista => 0,
+        _ => crate::fondo::FILTRO_CAPA[p.filtro_oscuro.min(3) as usize],
+    };
+    let img = match p.vc.border_image(assets)? {
+        None if capa > 0 => Some(RgbaImage::from_pixel(400, 240, image::Rgba([0, 0, 0, 255]))),
+        i => i,
+    };
+    Ok(img.map(|mut i| {
+        crate::fondo::abrir_hueco(&mut i, area_juego(p), capa);
         i
     }))
 }
@@ -249,7 +299,8 @@ fn export_gba(p: &Project, m: &MethodInfo, assets: &Assets, dbs: Option<&GbaDbs>
     g.apply_reboot_patch = p.gba_reset;
     [g.sleep_combo, g.wake_combo, g.reboot_combo] = p.gba_combos;
     g.bottom_screen = p.bottom_bin();
-    g.fondo = fondo_con_hueco(p, assets)?;
+    g.fondo = fondo_con_hueco(p, assets, false)?;
+    g.brillo = 255 - crate::fondo::FILTRO_CAPA[p.filtro_oscuro.min(3) as usize];
     g.legacy_product_code = p.legacy_product_code;
     let owned;
     let dbs = match dbs {
@@ -276,7 +327,7 @@ fn export_generic(p: &Project, m: &MethodInfo, assets: &Assets) -> Result<Export
         }
     } else {
         for ips in &p.ips_patches {
-            gba::apply_ips(&mut rom, ips)?;
+            rom = if p.platform == Platform::Snes { crate::parches::aplicar_snes(&rom, ips)? } else { crate::parches::aplicar(&rom, ips)? };
         }
     }
     if p.platform == Platform::Gb && rom.len() > 323 {
@@ -310,7 +361,19 @@ fn export_generic(p: &Project, m: &MethodInfo, assets: &Assets) -> Result<Export
     let bottom = p.bottom_bin();
     match (p.platform, m.kind, m.id) {
         (Platform::Gb | Platform::Gbc, MethodKind::VirtualConsole, _) => {
-            vc::gb::apply(&mut base, p.platform, m.id, &rom, &p.vc, screen, assets)?;
+            let mut vco = p.vc.clone();
+            if p.platform == Platform::Gb && p.filtro_oscuro > 0 {
+                // En blanco y negro el filtro va en la propia paleta: los tonos claros bajan más.
+                let f = |c: &mut [u8; 3]| *c = crate::fondo::oscurecer(*c, p.filtro_oscuro);
+                for pl in [&mut vco.default_palette, &mut vco.alternative_palette] {
+                    f(&mut pl.lcd);
+                    pl.colors.iter_mut().for_each(f);
+                }
+                for t in [&mut vco.bg_palette, &mut vco.obj0_palette, &mut vco.obj1_palette] {
+                    t.iter_mut().for_each(f);
+                }
+            }
+            vc::gb::apply(&mut base, p.platform, m.id, &rom, &vco, screen, assets)?;
         }
         (Platform::Nes, MethodKind::VirtualConsole, _) => {
             let (mame, cart) = (load_db(assets, "db_mame_nes"), load_db(assets, "db_cart_nes"));
@@ -418,7 +481,7 @@ fn export_generic(p: &Project, m: &MethodInfo, assets: &Assets) -> Result<Export
             let mut cfg = retroarch_cfg_ex(assets.text("retroarch_cfg")?, &p.retroarch, &internal, p.platform.pixel_perfect(), overscan);
             if m.id.ends_with("_2026") {
                 let (_, _, w, h) = area_juego(p);
-                let fondo = fondo_con_hueco(p, assets)?;
+                let fondo = fondo_con_hueco(p, assets, false)?;
                 cfg = crate::retroarch::cfg_forwarder_2026(&cfg, &internal, (w, h), fondo.is_some());
                 if let Some(f) = fondo {
                     base.set_romfs_file("nsui_fondo.png", vc::png_bytes(&f)?);
@@ -439,6 +502,9 @@ fn export_generic(p: &Project, m: &MethodInfo, assets: &Assets) -> Result<Export
             if let (Some(pre), true) = (ov_prefix, p.platform.checks_overscan()) {
                 let st = |b: bool| if p.overscan.enable && b { "enabled" } else { "disabled" };
                 opts.push_str(&format!("{pre}_overscan_h = \"{}\"\n{pre}_overscan_v = \"{}\"\n", st(p.overscan.horizontal), st(p.overscan.vertical)));
+            }
+            if m.id == "gambatte_2026" {
+                opts = opciones_gambatte(p, opts, &mut base);
             }
             base.set_romfs_file("retroarch-core-options.cfg", opts.into_bytes());
         }

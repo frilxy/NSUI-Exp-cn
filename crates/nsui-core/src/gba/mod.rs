@@ -98,6 +98,8 @@ pub struct GbaProject {
     pub bottom_screen: Option<Vec<u8>>,
     /// Fondo de 400×240 con el hueco del juego ya transparente (forwarders de 2026 y mGBA directo).
     pub fondo: Option<RgbaImage>,
+    /// Brillo del juego en mGBA directo (255 = sin cambio).
+    pub brillo: u8,
     /// Imitar el bug de NSUI que dejaba restos del código anterior (`...3DS`).
     pub legacy_product_code: bool,
 }
@@ -145,6 +147,7 @@ impl GbaProject {
             gba_bios: None,
             bottom_screen: None,
             fondo: None,
+            brillo: 255,
             legacy_product_code: false,
         }
     }
@@ -262,7 +265,7 @@ pub fn export_cia(p: &GbaProject, assets: &Assets, dbs: &GbaDbs) -> Result<GbaEx
     let mut base = BaseCia::open(assets.get(p.base_override.unwrap_or(p.method.base_asset()))?)?;
     let mut rom = p.rom.clone();
     for ips in &p.ips_patches {
-        apply_ips(&mut rom, ips)?;
+        rom = crate::parches::aplicar(&rom, ips)?;
     }
     if p.apply_sleep_patch || p.apply_reboot_patch {
         rom = sleephack::patch_rom(&rom, p.apply_sleep_patch, p.apply_reboot_patch, p.sleep_combo, p.wake_combo, p.reboot_combo)?;
@@ -308,7 +311,7 @@ pub fn export_cia(p: &GbaProject, assets: &Assets, dbs: &GbaDbs) -> Result<GbaEx
                 _ => 4,
             };
             let filtro = if p.retroarch.bilinear_filter { 1 } else { 3 };
-            base.set_romfs_file("nsui.txt", format!("{internal}\n{modo} {filtro} {}\n", p.retroarch.auto_save_and_load as u8).into_bytes());
+            base.set_romfs_file("nsui.txt", format!("{internal}\n{modo} {filtro} {} {}\n", p.retroarch.auto_save_and_load as u8, p.brillo).into_bytes());
             if let Some(bios) = &p.gba_bios {
                 base.set_romfs_file("gba_bios.bin", bios.clone());
             }

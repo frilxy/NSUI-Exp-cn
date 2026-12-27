@@ -1,12 +1,15 @@
 <script>
   import { t, trMensaje, traducirFuncion } from '../lib/i18n.svelte.js';
+  import { colorear, filtrar, leerTonos, GRISES } from '../lib/paletas.js';
+  import { parcheDeColor } from '../lib/parches-color.js';
+  import Paletas from './Paletas.svelte';
 
   // Opciones del método elegido: las mismas que el «Editor de opciones de contenido»
   // y el «Reasignador de botones» de NSUI, más los archivos extra (parches, BIOS...).
   // `extras` = archivos del usuario guardados en el proyecto: {files: {tipo: {name, data}}, ips: [{name, data}]}.
   // `seccion`: 'pantalla' | 'avanzado' (pestañas del editor); sin ella se muestra todo.
   // `imagenJuego`: la pantalla de título (PNG/JPG) para la vista previa de la pantalla de arriba.
-  let { o = $bindable(), plat, motor, mo, extras = $bindable(), seccion = '', imagenJuego = null, imagenesFondo = 0 } = $props();
+  let { o = $bindable(), plat, motor, mo, extras = $bindable(), seccion = '', imagenJuego = null, captura = null, imagenesFondo = 0, rom = null, nombres = [], alParchar = () => {} } = $props();
   const ver = (x) => !seccion || seccion === x;
 
   let mensaje = $state('');
@@ -27,8 +30,10 @@
       try {
         const d = new Uint8Array(await file.arrayBuffer());
         if (tipo === 'ips') {
-          motor.add_ips(d);
-          extras = { ...extras, ips: [...(extras?.ips ?? []), { name: file.name, data: d }] };
+          abrirParche(file.name, d);
+        } else if (tipo === 'captura') {
+          extras = { ...extras, files: { ...(extras?.files ?? {}), captura: { name: file.name, data: d } } };
+          verCon = 'mia';
         } else {
           motor.set_file(tipo, d);
           extras = { ...extras, files: { ...(extras?.files ?? {}), [tipo]: { name: file.name, data: d } } };
@@ -44,10 +49,49 @@
     };
   }
 
+  // Parches: IPS, BPS, UPS, APS o xdelta, sueltos o dentro de un .zip. Se prueban sobre la ROM
+  // en cuanto se eligen; si no corresponden a este juego, no se agregan.
+  let porElegir = $state(null); // {archivo, datos, lista}
+  function abrirParche(archivo, datos) {
+    porElegir = null;
+    const lista = JSON.parse(motor.constructor.patch_list(archivo, datos));
+    if (lista.length > 1) porElegir = { archivo, datos, lista };
+    else ponerParche(archivo, datos, 0, lista[0]);
+  }
+  function ponerParche(archivo, datos, i, nombre) {
+    const anteriores = extras?.ips ?? [];
+    const data = motor.constructor.patch_extract(archivo, datos, i);
+    motor.add_ips(data);
+    try {
+      const r = rom ? JSON.parse(motor.patched_info(o.platform, rom)) : null;
+      extras = { ...extras, ips: [...anteriores, { name: nombre, data }] };
+      porElegir = null;
+      if (r) alParchar(r);
+    } catch (e) {
+      motor.clear_ips();
+      for (const p of anteriores) motor.add_ips(p.data);
+      throw e;
+    }
+  }
+  function elegirParche(i) {
+    mensaje = '';
+    try {
+      ponerParche(porElegir.archivo, porElegir.datos, i, porElegir.lista[i]);
+    } catch (e) {
+      mensaje = trMensaje(e?.message ?? e);
+    }
+  }
+  const parcheColor = $derived(o.platform === 'gb' && !ips ? parcheDeColor(...nombres) : null);
+
   function quitar(tipo) {
     if (tipo === 'ips') {
       motor.clear_ips();
       extras = { ...extras, ips: [] };
+      if (rom) alParchar(JSON.parse(motor.patched_info(o.platform, rom)));
+    } else if (tipo === 'captura') {
+      const { captura: _, ...resto } = extras?.files ?? {};
+      extras = { ...extras, files: resto };
+      verCon = '';
     } else {
       motor.set_file(tipo, new Uint8Array());
       const { [tipo]: _, ...resto } = extras?.files ?? {};
@@ -63,11 +107,30 @@
   // Vista previa de la pantalla de arriba: el juego al tamaño elegido + el borde encima (como el NSUI original).
   let cPantalla = $state();
   let bitmapJuego = $state(null);
+  // Con qué imagen se prueba: la captura dentro del juego, la pantalla de título o una propia.
+  let verCon = $state('');
+  const fuentes = $derived([
+    ['captura', 'Captura del juego', captura], ['titulo', 'Pantalla de título', imagenJuego], ['mia', 'Mi captura', extras?.files?.captura?.data],
+  ].filter(([, , d]) => d?.length));
+  const fuente = $derived(fuentes.find(([id]) => id === verCon) ?? fuentes[0]);
+  let tonosJuego = $state.raw(null); // la misma imagen en 4 tonos, para las paletas
   $effect(() => {
-    const img = imagenJuego;
+    const img = fuente?.[2];
+    const conTonos = f.paletas;
     bitmapJuego = null;
+    tonosJuego = null;
     if (!img?.length) return;
-    createImageBitmap(new Blob([img])).then((b) => (bitmapJuego = b)).catch(() => {});
+    let vigente = true;
+    createImageBitmap(new Blob([img])).then((b) => vigente && (bitmapJuego = b)).catch(() => {});
+    if (conTonos) leerTonos(img).then((x) => vigente && (tonosJuego = x)).catch(() => {});
+    return () => (vigente = false);
+  });
+  /** Paleta del escenario que se verá en la consola (null = la decide el emulador). */
+  const paletaActual = $derived.by(() => {
+    if (!f.paletas) return null;
+    if (mo.kind === 'VirtualConsole') return o.colorization === 'old' ? o.palette_default.slice(1) : o.palette_bg;
+    const modo = o.core_options.gambatte_gb_colorization;
+    return modo === 'custom' ? o.palette_bg : modo === 'disabled' ? GRISES[0] : null;
   });
   $effect(() => {
     const json = JSON.stringify(o);
@@ -85,9 +148,16 @@
       // opciones a medio escribir
     }
     area = [x, y, w, h];
-    if (juego) {
+    const nivel = f.filtro_luz ? o.filtro_oscuro : 0;
+    if (tonosJuego && paletaActual) {
+      const tmp = new OffscreenCanvas(tonosJuego.w, tonosJuego.h);
+      tmp.getContext('2d').putImageData(colorear(tonosJuego, paletaActual, nivel), 0, 0);
+      ctx.imageSmoothingEnabled = !!(f.bilinear && o.bilinear);
+      ctx.drawImage(tmp, x, y, w, h);
+    } else if (juego) {
       ctx.imageSmoothingEnabled = !!o.bilinear;
       ctx.drawImage(juego, x, y, w, h);
+      filtrar(ctx, x, y, w, h, nivel);
     } else {
       const g = ctx.createLinearGradient(x, y, x + w, y + h);
       g.addColorStop(0, '#3b3b48');
@@ -131,6 +201,16 @@
       <div class="vista-pantalla">
         <canvas bind:this={cPantalla} width="400" height="240" aria-label={t('Vista previa de la pantalla de arriba')}></canvas>
         <span class="muted">{t('Así se verá la pantalla de arriba ({w}×{h}{borde})', { w: area[2], h: area[3], borde: f.border ? t(', con el borde') : '' })}</span>
+        <div class="fila ver-con">
+          {#if fuentes.length}
+            <label>{t('Probar con')}
+              <select value={fuente?.[0]} onchange={(e) => (verCon = e.currentTarget.value)}>
+                {#each fuentes as [id, nombre]}<option value={id}>{t(nombre)}</option>{/each}
+              </select></label>
+          {/if}
+          <label class="archivo">{t('Usar mi captura…')}<input type="file" accept="image/*" hidden onchange={cargar('captura')} /></label>
+          {#if extras?.files?.captura}<button onclick={() => quitar('captura')}>{t('Quitar')}</button>{/if}
+        </div>
       </div>
     {/if}
     <div class="rejilla">
@@ -148,7 +228,23 @@
       {#if f.bilinear}<label class="check"><input type="checkbox" bind:checked={o.bilinear} /> {t('Filtro bilineal')}</label>{/if}
       {#if f.autosave}<label class="check"><input type="checkbox" bind:checked={o.autosave} /> {t('Guardado y carga automáticos')}</label>{/if}
       {#if f.rewind}<label class="check"><input type="checkbox" bind:checked={o.rewind} /> {t('Rebobinar (usa más memoria)')}</label>{/if}
-      {#if f.dark_filter}<label class="check"><input type="checkbox" bind:checked={o.dark_filter} /> {t('Filtro oscuro de la VC')}</label>{/if}
+      {#if f.filtro}
+        <label>{t('Filtro Oscuro')} <small>{t('descansa la vista')}</small>
+          {#if f.filtro === 'niveles'}
+            <select bind:value={o.filtro_oscuro}>
+              {#each ['Apagado', 'Suave', 'Medio', 'Fuerte'] as n, i}<option value={i}>{t(n)}</option>{/each}
+            </select>
+          {:else if f.filtro === 'gba'}
+            <select bind:value={o.color}>
+              {#each [['original', 'Apagado'], ['dark1', 'Suave'], ['dark2', 'Fuerte']] as [v, n]}<option value={v}>{t(n)}</option>{/each}
+            </select>
+          {:else}
+            <select value={o.dark_filter ? '1' : ''} onchange={(e) => (o.dark_filter = !!e.currentTarget.value)}>
+              <option value="">{t('Apagado')}</option><option value="1">{t('Encendido')}</option>
+            </select>
+          {/if}</label>
+      {/if}
+      {#if f.dark_filter && f.filtro === 'niveles'}<label class="check"><input type="checkbox" bind:checked={o.dark_filter} /> {t('Filtro oscuro de la VC')}</label>{/if}
       {#if f.download_play}<label class="check"><input type="checkbox" bind:checked={o.download_play} /> {t('Descarga Simple (jugar en otra 3DS sin el juego)')}</label>{/if}
       {#if f.power_led}<label class="check"><input type="checkbox" bind:checked={o.power_led} /> {t('Mostrar el LED de encendido')}</label>{/if}
       {#if f.multisample}
@@ -208,8 +304,16 @@
       {/if}
     {/if}
 
+    {#if parcheColor}
+      <p class="aviso-parche">{t('Hay un parche hecho por fans que pone este juego a color:')} <a href={parcheColor.url} target="_blank" rel="noreferrer">{parcheColor.nombre}</a>.
+        {t('Descárgalo y agrégalo en Avanzado → Parches.')}</p>
+    {/if}
+    {#if f.paletas}
+      <Paletas bind:o {mo} {motor} {rom} captura={tonosJuego} imagenes={imagenesFondo} />
+    {/if}
     {#if f.palettes}
-      <h4>{t('Colores (Game Boy clásico)')}</h4>
+      <details>
+      <summary>{t('Ajustar los colores a mano')}</summary>
       <div class="rejilla">
         <label>{t('Modo de color')}
           <select bind:value={o.colorization}>
@@ -235,6 +339,7 @@
           {/each}
         </div>
       {/if}
+      </details>
     {/if}
 
     {#if f.border}
@@ -320,9 +425,16 @@
       <div class="archivos">
         {#if f.ips !== false}
         <div>
-          <b>{t('Parches IPS')}</b> <span class="muted">{ips ? t(ips > 1 ? '{n} cargados (se aplican en orden)' : '{n} cargado (se aplican en orden)', { n: ips }) : t('ninguno')}</span>
-          <label class="archivo">{t('Agregar .ips…')}<input type="file" accept=".ips" hidden onchange={cargar('ips')} /></label>
-          {#if ips}<button onclick={() => quitar('ips')}>{t('Quitar')}</button>{/if}
+          <b>{t('Parches')}</b> <span class="muted">{ips ? t(ips > 1 ? '{n} cargados (se aplican en orden)' : '{n} cargado (se aplican en orden)', { n: ips }) : t('ninguno')}</span>
+          <label class="archivo">{t('Agregar parche…')}<input type="file" accept=".ips,.ebp,.bps,.ups,.aps,.xdelta,.vcdiff,.zip" hidden onchange={cargar('ips')} /></label>
+          {#if ips}<button onclick={() => quitar('ips')}>{t('Quitar')}</button> <span class="muted">{extras.ips.map((p) => p.name).join(' · ')}</span>{/if}
+          <span class="muted">{t('IPS, BPS, UPS, APS o xdelta; también el .zip tal como se descarga.')}</span>
+          {#if porElegir}
+            <div class="elegir">
+              <b>{t('Ese .zip trae varios parches. Elige uno:')}</b>
+              {#each porElegir.lista as n, i}<button onclick={() => elegirParche(i)}>{n}</button>{/each}
+            </div>
+          {/if}
         </div>
         {/if}
         {#if f.vc_patch}
@@ -388,6 +500,11 @@
   .paletas input[type='color'] { width: 34px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; }
   .paletas label { display: flex; gap: 8px; align-items: center; }
   .borde { display: block; }
+  .ver-con { flex-wrap: wrap; margin-top: 4px; }
+  .ver-con label { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+  .aviso-parche { margin: 14px 0 0; padding: 8px 10px; font-size: 12.5px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  .aviso-parche a { color: #9cc4ff; }
+  .elegir { flex-basis: 100%; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .nota-fondo { margin: 8px 0 0; font-size: 12px; }
   .vista-pantalla { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 11.5px; }
   .vista-pantalla canvas { width: 400px; max-width: 100%; image-rendering: pixelated; background: #000; }

@@ -51,6 +51,21 @@ fn pedir(sitio: &Sitio, nombre: &str) -> Result<Vec<u8>, (u16, String)> {
     }
 }
 
+/// Una paleta de Lospec por su API pública: solo la del enlace que pegó el usuario.
+#[tauri::command]
+async fn paleta_lospec(slug: String) -> Result<serde_json::Value, String> {
+    if slug.is_empty() || slug.len() > 100 || !slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+        return Err("nombre no válido".into());
+    }
+    let r = ureq::get(&format!("https://lospec.com/palette-list/{slug}.json"))
+        .timeout(std::time::Duration::from_secs(20))
+        .call()
+        .map_err(|e| e.to_string())?;
+    let mut v = Vec::new();
+    r.into_reader().take(1 << 20).read_to_end(&mut v).map_err(|e| e.to_string())?;
+    serde_json::from_slice(&v).map_err(|e| e.to_string())
+}
+
 /// Datos del sitio guardados (sin la contraseña).
 #[tauri::command]
 fn sitio_config(app: tauri::AppHandle) -> serde_json::Value {
@@ -186,7 +201,7 @@ fn main() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![sitio_config, configurar_sitio, guardar_descarga, recursos_locales,
+        .invoke_handler(tauri::generate_handler![paleta_lospec, sitio_config, configurar_sitio, guardar_descarga, recursos_locales,
             envio::envio_nuevo, envio::envio_agregar, envio::envio_iniciar, envio::envio_fbi, envio::envio_estado, envio::envio_detener])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar NSUI-Exp");

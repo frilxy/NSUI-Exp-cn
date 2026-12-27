@@ -20,7 +20,7 @@
     const f = mo?.features ?? {};
     const hay = (...k) => k.some((x) => f[x]);
     const pantalla = hay('screen', 'bilinear', 'autosave', 'rewind', 'dark_filter', 'download_play', 'power_led', 'multisample', 'snes_volume',
-      'gba_vc', 'overscan', 'clips', 'gba_sleep', 'palettes', 'border') || (f.bottom && mo?.bottoms?.length);
+      'gba_vc', 'filtro', 'overscan', 'clips', 'gba_sleep', 'palettes', 'border') || (f.bottom && mo?.bottoms?.length);
     return [['juego', t('Juego')], ...(pantalla ? [['pantalla', t('Pantalla')]] : []), ['avanzado', t('Avanzado')]];
   });
   $effect(() => {
@@ -46,6 +46,7 @@
   let bannerFuente = $state('titulo');
   let portada = $state(null);
   let titulo = $state(null);
+  let captura = $state(null); // captura dentro del juego (libretro-thumbnails, Named_Snaps)
   let iconoArchivo = $state(null);
   let bannerArchivo = $state(null);
   let buscando = $state(false);
@@ -62,7 +63,7 @@
     overscan: false, overscan_h: true, overscan_v: true, overscan_stretch: false,
     hide_activity: false, version_minor: 0, version_micro: 0,
     screen_w: 0, screen_h: 0, mapping: {}, core_options: {},
-    dark_filter: false, sound_multisample: 0, border: '', fondo_estilo: 'pixel', border_color: '#4b1565', power_led: true,
+    dark_filter: false, sound_multisample: 0, border: '', fondo_estilo: 'pixel', filtro_oscuro: 0, border_color: '#4b1565', power_led: true,
     colorization: 'old', palette_default: [], palette_alternative: [], palette_bg: [], palette_obj0: [], palette_obj1: [],
     snes_volume: 100, clip_up: 8, clip_down: 8, clip_left: 0, clip_right: 0, bottom: '', ghosting: 0,
     use_icon_bin: false, use_banner_bin: false, download_play: false,
@@ -124,7 +125,7 @@
 
   async function abrirRom(file) {
     if (!file) return;
-    error = ''; aviso = ''; resultado = null;
+    error = ''; aviso = ''; avisoParche = ''; resultado = null;
     motor = await obtenerMotor();
     const id = consolaPorExtension(file.name);
     meta = null;
@@ -179,6 +180,7 @@
     Object.assign(o, {
       platform: id,
       menu_zh: false,
+      filtro_oscuro: 0, dark_filter: false, color: 'original', convertido: false,
       method: listo?.id ?? plat.methods[0].id,
       rom_ext: (file.name.match(/\.([^.]+)$/)?.[1] || plat.extensions[0]).toLowerCase(),
       rom_name: file.name,
@@ -195,18 +197,20 @@
       footer2: info.db_year ? t('Año: {anio}', { anio: info.db_year }) : '',
       pixel_perfect: id !== 'gba',
     });
-    portada = titulo = null;
+    portada = titulo = captura = null;
     iconoFuente = 'portada'; bannerFuente = 'titulo';
     buscando = !!plat.libretro;
     const nombres = [base, info.db_name, nombre];
-    const [imagenPortada, imagenTitulo] = plat.libretro
+    const [imagenPortada, imagenTitulo, imagenCaptura] = plat.libretro
       ? await Promise.all([
           buscarMiniatura(plat.libretro, 'Named_Boxarts', nombres),
           buscarMiniatura(plat.libretro, 'Named_Titles', nombres),
+          buscarMiniatura(plat.libretro, 'Named_Snaps', nombres),
         ])
-      : [null, null];
+      : [null, null, null];
     portada = imagenPortada?.datos ?? null;
     titulo = imagenTitulo?.datos ?? null;
+    captura = imagenCaptura?.datos ?? null;
     buscando = false;
     if (!portada) iconoFuente = 'ninguna';
     if (!titulo) bannerFuente = 'ninguna';
@@ -216,7 +220,7 @@
   }
 
   async function abrirProyecto(m, d) {
-    error = ''; aviso = ''; resultado = null;
+    error = ''; aviso = ''; avisoParche = ''; resultado = null;
     motor = await obtenerMotor();
     plat = consola(d.o.platform);
     rom = d.rom;
@@ -224,6 +228,14 @@
     info = d.info;
     portada = d.portada ?? null;
     titulo = d.titulo ?? null;
+    captura = d.captura ?? null;
+    if (d.captura === undefined && plat.libretro) {
+      // Proyectos de antes de que se guardara la captura.
+      const pedido = m.id;
+      buscarMiniatura(plat.libretro, 'Named_Snaps', [romNombre.replace(/\.[^.]+$/, ''), info?.db_name, d.o.short_name]).then((r) => {
+        if (meta?.id === pedido) captura = r?.datos ?? null;
+      });
+    }
     iconoArchivo = d.iconoArchivo ?? null;
     bannerArchivo = d.bannerArchivo ?? null;
     iconoFuente = d.iconoFuente ?? 'portada';
@@ -238,6 +250,26 @@
     guardado = 'guardado';
   }
 
+  // Un parche a color convierte un juego de Game Boy en uno de Game Boy Color: el proyecto pasa a
+  // esa consola (y vuelve si se quita el parche).
+  let avisoParche = $state('');
+  function alParchar(r) {
+    avisoParche = '';
+    const a = o.platform === 'gb' && r.cgb ? 'gbc' : o.platform === 'gbc' && o.convertido && !r.cgb ? 'gb' : null;
+    if (!a) return;
+    plat = consola(a);
+    Object.assign(o, {
+      platform: a,
+      convertido: a === 'gbc',
+      method: plat.methods.some((m) => m.id === o.method && m.ready) ? o.method : plat.methods[0].id,
+      banner_style: plat.banner_styles[0].id,
+      frame_color: plat.frame_color,
+      cart_color: plat.cart_color,
+      border: o.border === 'custom' ? '' : o.border,
+    });
+    avisoParche = a === 'gbc' ? t('El parche puso el juego a color: ahora es un proyecto de Game Boy Color.') : t('Sin el parche, el juego vuelve a ser de Game Boy en blanco y negro.');
+  }
+
   // Abrir lo que llega de la biblioteca (una sola vez por proyecto).
   let abierto = null;
   $effect(() => {
@@ -248,7 +280,7 @@
   });
 
   function datosProyecto() {
-    return $state.snapshot({ rom, romNombre, info, o, portada, titulo, iconoArchivo, bannerArchivo, iconoFuente, bannerFuente, extras });
+    return $state.snapshot({ rom, romNombre, info, o, portada, titulo, captura, iconoArchivo, bannerArchivo, iconoFuente, bannerFuente, extras });
   }
 
   async function guardarAhora() {
@@ -474,6 +506,7 @@
         <canvas bind:this={cPie} class="pie" aria-label={t('Vista previa del pie del banner')}></canvas>
         {#if buscando}<p class="muted chico">{t('Buscando portada y pantalla de título…')}</p>{/if}
         {#if aviso}<p class="error chico">{aviso}</p>{/if}
+        {#if avisoParche}<p class="nota">{avisoParche}</p>{/if}
         {#if metodo?.note}<p class="nota"><b>{t(metodo.name)}:</b> {t(metodo.note)}</p>{/if}
         <p class="muted chico">{t(plat.name)} · {info.found_in_db ? (info.db_year ? t('en la base de datos, {anio}', { anio: info.db_year }) : t('en la base de datos')) : t('no está en la base de datos')}</p>
       </aside>
@@ -501,12 +534,6 @@
                 <label>{t('Tipo de guardado')} <small>{info.found_in_db ? t('según la base de datos') : t('detectado en la ROM')}</small>
                   <select bind:value={o.save_index}>
                     {#each info.save_options as op, i}<option value={i}>{t(op)}</option>{/each}
-                  </select></label>
-                <label>{t('Colores de pantalla')}
-                  <select bind:value={o.color}>
-                    <option value="original">{t('Originales')}</option>
-                    <option value="dark1">{t('Más oscuros 1')}</option>
-                    <option value="dark2">{t('Más oscuros 2')}</option>
                   </select></label>
               {/if}
             </div>
@@ -552,9 +579,9 @@
               <label>{t('Tono del texto del pie')} <input type="range" min="0" max="128" bind:value={o.footer_brightness} /></label>
             </div>
           {:else if pestana === 'pantalla'}
-            <Opciones bind:o bind:extras {plat} {motor} {mo} seccion="pantalla" imagenJuego={bannerFuente === 'archivo' ? bannerArchivo : titulo} {imagenesFondo} />
+            <Opciones bind:o bind:extras {plat} {motor} {mo} seccion="pantalla" imagenJuego={bannerFuente === 'archivo' ? bannerArchivo : titulo} {captura} {imagenesFondo} {rom} nombres={[info?.db_name, romNombre, o.short_name]} {alParchar} />
           {:else}
-            <Opciones bind:o bind:extras {plat} {motor} {mo} seccion="avanzado" />
+            <Opciones bind:o bind:extras {plat} {motor} {mo} seccion="avanzado" {rom} {alParchar} />
             <h4 class="sub">{t('Título en la 3DS')}</h4>
             <div class="rejilla">
               <label>{t('Versión')} <small>{t('menor.micro')}</small>

@@ -99,6 +99,15 @@ impl<'a> Zip<'a> {
         self.por_nombre.get(&nombre.to_lowercase()).map(|&i| self.leer(i)).transpose()
     }
 
+    /// Rutas completas de los archivos que trae.
+    pub fn nombres(&self) -> Vec<String> {
+        self.entradas.iter().map(|e| e.nombre.clone()).collect()
+    }
+
+    pub fn leer_ruta(&self, ruta: &str) -> Result<Option<Vec<u8>>> {
+        self.entradas.iter().position(|e| e.nombre == ruta).map(|i| self.leer(i)).transpose()
+    }
+
     fn leer(&self, i: usize) -> Result<Vec<u8>> {
         let e = &self.entradas[i];
         let malo = |m: &str| Error::Zip(format!("{}: {m}", e.nombre));

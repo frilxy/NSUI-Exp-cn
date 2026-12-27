@@ -83,3 +83,12 @@ La traducción al chino, el sistema de idiomas y el menú de la Virtual Console 
 los forwarders de RetroArch 1.22 (overlay) y mGBA sin RetroArch (`forwarders/parche_mgba.py`).
 
 mGBA se compila desde su repositorio oficial con `.github/workflows/mgba.yml` (en una rama aparte).
+
+## Color, Filtro Oscuro y parches
+
+- `web/src/lib/paletas.js` y `Paletas.svelte`: paletas para juegos de Game Boy en blanco y negro, con vista previa
+  sobre una captura (libretro-thumbnails). Las de Nintendo salen de las tablas de Gambatte. Las de Lospec se
+  cargan de una en una por su API, con el enlace que pegue el usuario: sus términos no permiten copiar el catálogo.
+- `crates/nsui-core/src/parches.rs`: IPS, BPS, UPS, APS de GBA y xdelta, también dentro de un .zip. Se aplican a la
+  ROM antes de armar el CIA. Comparado contra RomPatcher.js y xdelta3.
+- `web/src/lib/parches-color.js`: enlaces a parches a color. No se descargan solos.
