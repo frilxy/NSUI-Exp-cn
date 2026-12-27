@@ -344,12 +344,12 @@
   {
    "name": "base_cia_gba_mgba_2026",
    "size": 5448640,
-   "sha256": "935bc8933e2cbbd555cf51cb0cb8db9412d20fc3ff2290e6e3edf146538d31f7"
+   "sha256": "0ecdf2d0bffb92c50f92c4f5b3d8a465902bcb0b7048ab6365244b184f7143d7"
   },
   {
    "name": "base_cia_gba_mgba_directo",
-   "size": 1311680,
-   "sha256": "8868ec48250a1b6c4bef07909a2572ac9525f963554004ade4deee4b66bb46b6"
+   "size": 1315776,
+   "sha256": "6422fb81e79656c79a5ffeaea6aa2085a0c3720eb6c01b18f13c73f79c74d534"
   },
   {
    "name": "base_cia_gba_vc",
