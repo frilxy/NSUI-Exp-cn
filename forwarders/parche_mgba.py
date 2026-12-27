@@ -3,7 +3,7 @@
 mGBA 0.11 ya abre el juego que indique `romfs:/filename`; esto agrega:
 - carpeta propia por juego (`sdmc:/nsui_forwarders_data/<juego>/`), para no tocar la
   configuración ni las partidas de un mGBA normal instalado en la consola;
-- valores iniciales de pantalla, filtro y guardado automático (`romfs:/nsui.txt`);
+- valores iniciales de pantalla, filtro y guardado automático (`romfs:/nsui.txt`), y brillo del Filtro Oscuro;
 - fondo alrededor del juego (`romfs:/nsui_fondo.bin`, textura RGB565 de 512x256);
 - BIOS de GBA opcional (`romfs:/gba_bios.bin`).
 Uso: parche_mgba.py <carpeta de mGBA>"""
@@ -46,12 +46,14 @@ cambiar("src/feature/gui/gui-runner.c", [
 ])
 
 cambiar("src/platform/3ds/main.c", [
+    ("		color = 0xFFFFFFFF;\n		switch (darkenMode) {", "		color = 0xFF000000 | nsuiBrillo * 0x010101;\n		switch (darkenMode) {"),
     ("static bool core2;\n", "static bool core2;\n\n// NSUI-Exp: fondo alrededor del juego.\nstatic C3D_Tex nsuiFondo;\nstatic bool nsuiFondoListo = false;\n"),
     ("static u32 _setupTex(int out, bool faded) {", r"""// NSUI-Exp: valores iniciales del forwarder.
 extern char nsuiCarpeta[192];
 static unsigned nsuiPantalla = SM_PA_TOP;
 static unsigned nsuiFiltro = FM_LINEAR_3x;
 static int nsuiGuardar = 1;
+static unsigned nsuiBrillo = 255; // Filtro Oscuro: 255 = sin cambio
 
 static void _nsuiLeer(void) {
 	FILE* f = fopen("romfs:/nsui.txt", "r");
@@ -61,9 +63,10 @@ static void _nsuiLeer(void) {
 	if (fgets(nsuiCarpeta, sizeof(nsuiCarpeta), f)) {
 		nsuiCarpeta[strcspn(nsuiCarpeta, "\r\n")] = '\0';
 	}
-	unsigned pantalla, filtro;
+	unsigned pantalla, filtro, brillo = 255;
 	int guardar;
-	if (fscanf(f, "%u %u %d", &pantalla, &filtro, &guardar) == 3) {
+	if (fscanf(f, "%u %u %d %u", &pantalla, &filtro, &guardar, &brillo) >= 3) {
+		nsuiBrillo = brillo < 64 ? 64 : (brillo > 255 ? 255 : brillo);
 		nsuiPantalla = pantalla;
 		nsuiFiltro = filtro;
 		nsuiGuardar = guardar;
