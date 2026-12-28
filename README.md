@@ -18,9 +18,10 @@ NSUI-Exp 是 **New Super Ultimate Injector for 3DS**（NSUI beta 27，Asdolo）�
   （Source Han Sans SC），避免生成的 3D 横幅底部出现缺字；不含中文时仍使用上游的
   Liberation Sans。字体按需加载，不影响首次打开页面。
 
-- GB、GBC、NES、FDS、SNES 的 **Virtual Console** 项目在「游戏」页可勾选「下屏菜单使用简体中文（需主机中文字库）」。只有界面语言为简体中文（或之前已经启用）时该选项才会显示；默认不勾选，避免没有中文字库的主机出现缺字。旧项目也要手动勾选并重新生成 CIA。关闭时保留原始菜单。
+- GB、GBC、NES、FDS、SNES 的 **Virtual Console** 项目在「游戏」页可勾选「下屏菜单使用简体中文（自动缓存字库）」。此选项默认关闭，仅在简体中文界面或项目已启用时显示。旧包需要重新生成并安装。关闭时保留原始菜单和字体加载方式。
 - VC 菜单的英文→简体中文对照见 [`docs/zh-vc-menu.tsv`](docs/zh-vc-menu.tsv)。
-- 下屏沿用主机系统字体。打包器的中文字体只用于界面和横幅，不会进入 VC 菜单；主机需要简体中文字库（例如 SChinese 系统补丁的 Noto Sans CN）。只有英文/日文字库的主机可能缺字。开启时会替换包内各语言的菜单文本，主机语言不会改变菜单语言。游戏正文不变。GBA、Game Gear、PC Engine 和模拟器转发器不适用。
+- 首次加载菜单字体时，VC 从本机 `0004009B00014102` 读取 `cbf_zh-Hans-CN.bcfnt.lz`，解压并写入 `sdmc:/nsui-vc-zh-Hans-v1.bin`。同一张 SD 卡上的其他新版中文 VC 直接读取这份缓存。无需预先安装汉化系统，CIA 不包含系统字库。缓存损坏会自动重建。如需刷新字库，退出游戏后删除该文件即可。
+- SD 卡无法写入时，当次仍可使用成功提取的字体。若没有有效缓存且系统缺少该字体标题、访问失败或内存不足，程序会沿用系统共享字体，部分汉字可能缺失。保留原有 FontSwap 简中区域标记。中文包的可执行段使用未压缩格式，安装包会变大。菜单语言不随主机语言变化，游戏正文不变。GBA、Game Gear、PC Engine 和模拟器转发器不适用。
 - 中文游戏名可以直接使用：NSUI-Exp 会把标题写入 SMDH 的全部 16 个语言字段，
   在系统语言为中文的 3DS 上可以正常显示。
 - 界面文字使用系统自带的中文字体（PingFang SC、Microsoft YaHei、Noto Sans CJK 等），

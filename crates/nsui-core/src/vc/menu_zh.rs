@@ -1,6 +1,5 @@
 //! Simplified Chinese for the Virtual Console bottom-screen menu.
-//! The VC bases draw these strings with the console's shared system font;
-//! a Simplified Chinese system font (for example the SChinese patch font) is required.
+//! `cn_font` supplies the console's Simplified Chinese font at runtime.
 //! VC reads a BOM followed by indexed, NUL-terminated UTF-16LE strings.
 use crate::base::BaseCia;
 

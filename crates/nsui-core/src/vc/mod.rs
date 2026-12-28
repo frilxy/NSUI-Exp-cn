@@ -1,5 +1,6 @@
 //! Virtual Console y emuladores homebrew (VirtuaNES, Snes9x): lo que NSUI hacía
 //! dentro de `ExportCIA` de cada consola para los métodos que no son RetroArch.
+pub(crate) mod cn_font;
 pub mod dlp;
 pub(crate) mod menu_zh;
 pub mod fds;
