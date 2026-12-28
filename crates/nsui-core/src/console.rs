@@ -321,6 +321,10 @@ fn export_generic(p: &Project, m: &MethodInfo, assets: &Assets) -> Result<Export
                 base.set_romfs_file("retroarch.cfg", cfg.into_bytes());
             }
             base.set_romfs_file("path.txt", id4.into_bytes());
+            // Las bases de FB Alpha traen fija en su code.bin la ruta del romset con el que se hicieron
+            // (romfs:/mslug3.zip, romfs:/captcomm.zip, romfs:/mvsc.zip): se cambia por la del romset real.
+            let code = base.exefs_section(".code").ok_or_else(|| Error::Invalid("la base no tiene code.bin".into()))?.to_vec();
+            base.set_exefs(".code", parchear_ruta_romset(code, &nombre)?)?;
             base.set_romfs_file(&nombre, rom.to_vec());
         }
         (Platform::Web, _, _) => {
@@ -782,5 +786,55 @@ mod tests {
             (project.retroarch.screen_width, project.retroarch.screen_height),
             Platform::Nes.pixel_perfect()
         );
+    }
+}
+
+/// Cambia en el code.bin de una base de FB Alpha la ruta fija `romfs:/<romset>.zip` por la del
+/// romset real. La ruta vive en un hueco de tamaño fijo (24 bytes en las tres bases), así que el
+/// nombre nuevo tiene que caber ahí con su `\0`.
+pub fn parchear_ruta_romset(mut code: Vec<u8>, nombre: &str) -> Result<Vec<u8>> {
+    let prefijo = b"romfs:/";
+    let mut i = 0;
+    let inicio = loop {
+        let Some(p) = code[i..].windows(prefijo.len()).position(|w| w == prefijo).map(|p| p + i) else {
+            return Err(Error::Invalid("no encontré la ruta del romset en el code.bin de la base".into()));
+        };
+        let fin = code[p..].iter().position(|&c| c == 0).map(|f| p + f).unwrap_or(code.len());
+        if code[p..fin].ends_with(b".zip") {
+            break p;
+        }
+        i = p + 1;
+    };
+    let nul = code[inicio..].iter().position(|&c| c == 0).unwrap() + inicio;
+    let mut fin_hueco = nul;
+    while fin_hueco < code.len() && code[fin_hueco] == 0 {
+        fin_hueco += 1;
+    }
+    let nueva = format!("romfs:/{nombre}");
+    let cabe = fin_hueco - inicio;
+    if !nueva.is_ascii() || nueva.len() + 1 > cabe {
+        return Err(Error::Invalid(format!(
+            "el nombre del romset «{nombre}» es demasiado largo para esta base de FB Alpha (máximo {} caracteres contando «.zip»)",
+            cabe - 1 - prefijo.len()
+        )));
+    }
+    code[inicio..fin_hueco].fill(0);
+    code[inicio..inicio + nueva.len()].copy_from_slice(nueva.as_bytes());
+    Ok(code)
+}
+
+#[cfg(test)]
+mod pruebas_romset {
+    #[test]
+    fn cambia_la_ruta_fija() {
+        let mut code = b"xxxxromfs:/mslug3.zip".to_vec();
+        code.extend_from_slice(&[0; 7]);
+        code.extend_from_slice(b"Using content: %s.");
+        let n = super::parchear_ruta_romset(code.clone(), "mslugx.zip").unwrap();
+        assert_eq!(&n[4..22], b"romfs:/mslugx.zip\0");
+        assert_eq!(n.len(), code.len());
+        assert!(n.ends_with(b"Using content: %s."));
+        assert!(super::parchear_ruta_romset(code.clone(), "nombremuylargo.zip").is_err());
+        assert!(super::parchear_ruta_romset(code, "kof2002.zip").is_ok());
     }
 }
