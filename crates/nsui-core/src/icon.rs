@@ -56,12 +56,23 @@ pub struct IconFlags {
     pub show_on_activity_log: bool,
     pub disable_save_backups: bool,
     pub new3ds_exclusive: bool,
+    /// Marca el título como región CHN. FontSwap lee el lockout del SMDH del
+    /// ExeFS y, si solo tiene el bit de China, elige la fuente `cn` completa.
+    /// El título deja de ser region-free; FontSwap ya exige Luma3DS.
+    pub fontswap_cn: bool,
 }
 
 /// `ApplyFlags`: región libre, calificaciones y banderas del SMDH.
+/// Para los VC con menú inferior chino se usa la región CHN como marca que
+/// FontSwap reconoce para cambiar automáticamente a la fuente simplificada.
 pub fn apply_flags(smdh: &mut [u8], f: IconFlags) {
     smdh[0x2008..0x2018].fill(0x20);
-    smdh[0x2018..0x201C].copy_from_slice(&[0x7F, 0xFF, 0xFF, 0xFF]);
+    if f.fontswap_cn {
+        // Solo el bit CHN (SMDH region lockout bit 4).
+        smdh[0x2018..0x201C].copy_from_slice(&0x10u32.to_le_bytes());
+    } else {
+        smdh[0x2018..0x201C].copy_from_slice(&[0x7F, 0xFF, 0xFF, 0xFF]);
+    }
     let mut v: u32 = 0x1 | 0x4 | 0x80;
     if f.auto_save_on_exit {
         v |= 0x10;
@@ -117,4 +128,27 @@ pub fn import_smdh(assets: &Assets, data: &[u8]) -> Result<Vec<u8>> {
     s[4..8].copy_from_slice(&t[4..8]);
     s[0x2008..0x2040].copy_from_slice(&t[0x2008..0x2040]);
     Ok(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn smdh() -> Vec<u8> {
+        vec![0u8; 0x36C0]
+    }
+
+    #[test]
+    fn fontswap_cn_marker_uses_only_the_chn_region_bit() {
+        let mut s = smdh();
+        apply_flags(&mut s, IconFlags { fontswap_cn: true, ..IconFlags::default() });
+        assert_eq!(&s[0x2018..0x201C], &[0x10, 0, 0, 0]);
+    }
+
+    #[test]
+    fn default_lockout_stays_region_free() {
+        let mut s = smdh();
+        apply_flags(&mut s, IconFlags::default());
+        assert_eq!(&s[0x2018..0x201C], &[0x7F, 0xFF, 0xFF, 0xFF]);
+    }
 }

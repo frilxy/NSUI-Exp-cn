@@ -376,6 +376,7 @@ pub fn icon_flags(p: &GbaProject) -> IconFlags {
         show_on_activity_log: !p.hide_from_activity_log,
         disable_save_backups: true,
         new3ds_exclusive: false,
+        fontswap_cn: false,
     }
 }
 

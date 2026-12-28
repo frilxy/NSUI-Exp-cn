@@ -141,6 +141,12 @@ pub struct Export {
     pub save_type: Option<String>,
 }
 
+fn menu_zh_enabled(p: &Project, m: &MethodInfo) -> bool {
+    p.vc.menu_zh
+        && m.kind == MethodKind::VirtualConsole
+        && matches!(p.platform, Platform::Gb | Platform::Gbc | Platform::Nes | Platform::Fds | Platform::Snes)
+}
+
 fn icon_flags(p: &Project, m: &MethodInfo) -> IconFlags {
     let forwarder = m.kind == MethodKind::RetroArch;
     IconFlags {
@@ -148,6 +154,7 @@ fn icon_flags(p: &Project, m: &MethodInfo) -> IconFlags {
         show_on_activity_log: !p.hide_from_activity_log,
         disable_save_backups: forwarder || p.platform == Platform::Gba,
         new3ds_exclusive: p.platform == Platform::Snes && m.kind == MethodKind::VirtualConsole,
+        fontswap_cn: menu_zh_enabled(p, m),
     }
 }
 
@@ -349,7 +356,7 @@ fn export_generic(p: &Project, m: &MethodInfo, assets: &Assets) -> Result<Export
     };
     let mut base = BaseCia::open(assets.get(base_name)?)?;
     // Menú inferior de la VC en chino simplificado (opcional; de NSUI-Exp-cn, por frilxy).
-    if p.vc.menu_zh && m.kind == MethodKind::VirtualConsole && matches!(p.platform, Platform::Gb | Platform::Gbc | Platform::Nes | Platform::Fds | Platform::Snes) {
+    if menu_zh_enabled(p, m) {
         vc::menu_zh::apply(&mut base);
     }
     if rom.len() > 16 * 1024 * 1024 && m.kind != MethodKind::VirtualConsole && !neo3ds {
@@ -917,5 +924,23 @@ mod pruebas_romset {
         assert!(n.ends_with(b"Using content: %s."));
         assert!(super::parchear_ruta_romset(code.clone(), "nombremuylargo.zip").is_err());
         assert!(super::parchear_ruta_romset(code, "kof2002.zip").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod pruebas_fontswap {
+    use super::*;
+
+    #[test]
+    fn el_marcador_solo_se_activa_con_menu_zh_efectivo() {
+        let mut p = Project::new(Platform::Gb, Vec::new());
+        let m = p.method_info().unwrap();
+        assert!(!icon_flags(&p, m).fontswap_cn);
+        p.vc.menu_zh = true;
+        assert!(icon_flags(&p, m).fontswap_cn);
+
+        let mut gba = Project::new(Platform::Gba, Vec::new());
+        gba.vc.menu_zh = true;
+        assert!(!icon_flags(&gba, gba.method_info().unwrap()).fontswap_cn);
     }
 }
