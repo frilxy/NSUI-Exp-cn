@@ -34,7 +34,7 @@ Vercel：Root Directory 设为 **`web`**；配置在 `vercel.json`。
 
 ## 桌面版预发布
 
-Windows / Linux 桌面版由根目录的 `.github/workflows/escritorio.yml` 构建，
+Windows / Linux 桌面版由根目录的 `.github/workflows/escritorio-cn.yml` 构建，
 产物在 [fork 的 `escritorio` 预发布](https://github.com/frilxy/NSUI-Exp-cn/releases/tag/escritorio)。
 如果 fork 的 Actions 未启用或被 GitHub 限制，可在 Actions 页面启动工作流
 （`Run workflow`），或先在同页面启用工作流。
