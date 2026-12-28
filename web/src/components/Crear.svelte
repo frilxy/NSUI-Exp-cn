@@ -78,7 +78,7 @@
     if (!mo || clave === metodoAnterior) return;
     metodoAnterior = clave;
     untrack(() => {
-      const pantalla = o.platform === 'gba' ? mo.screens[1] ?? mo.screens[0] : mo.screens[0];
+      const pantalla = mo.default_screen;
       Object.assign(o, {
         screen_w: pantalla.w, screen_h: pantalla.h,
         mapping: { ...mo.default_mapping },

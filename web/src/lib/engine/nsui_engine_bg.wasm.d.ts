@@ -29,6 +29,7 @@ export const engine_platforms: (a: number) => void;
 export const engine_preview_banner: (a: number, b: number, c: number, d: number) => void;
 export const engine_preview_banner_3d: (a: number, b: number, c: number, d: number) => void;
 export const engine_preview_border: (a: number, b: number, c: number, d: number) => void;
+export const engine_preview_bottom: (a: number, b: number, c: number, d: number) => void;
 export const engine_preview_icon: (a: number, b: number, c: number, d: number) => void;
 export const engine_release_info: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const engine_rom_info: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

@@ -52,7 +52,9 @@ Hay cuatro estilos, y también puedes subir tu propia imagen de 400×240.
 | **Patrón con los colores del juego** | **Portada a los lados** |
 | <img src="docs/img/fondo-patron.webp" alt="Fondo con un patrón"> | <img src="docs/img/fondo-lados.webp" alt="Fondo con la portada a los lados"> |
 
-El editor muestra cómo quedará la pantalla de arriba antes de crear el CIA:
+El editor muestra cómo quedarán la pantalla de arriba y la de abajo antes de crear el CIA. En la Virtual Console de Game Boy y
+Game Boy Color, el marco o el fondo sale al abrir el juego con SELECT o START presionado; al abrirlo normal, los lados quedan en
+negro.
 
 <img src="docs/img/fondo.webp" alt="Vista previa del fondo pixel en el editor">
 
