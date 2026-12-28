@@ -18,13 +18,14 @@ export const IDIOMAS = [
   { id: 'ja', nombre: '日本語', html: 'ja', fecha: 'ja-JP' },
   { id: 'zh', nombre: '简体中文', html: 'zh-CN', fecha: 'zh-CN' },
 ];
-const datos = (id) => IDIOMAS.find((i) => i.id === id) ?? IDIOMAS[0];
+const IDIOMA_POR_DEFECTO = 'zh';
+const datos = (id) => IDIOMAS.find((i) => i.id === id) ?? IDIOMAS.find((i) => i.id === IDIOMA_POR_DEFECTO) ?? IDIOMAS[0];
 
 function leerIdioma() {
   try {
     return datos(localStorage.getItem(CLAVE)).id;
   } catch {
-    return 'es';
+    return IDIOMA_POR_DEFECTO;
   }
 }
 
