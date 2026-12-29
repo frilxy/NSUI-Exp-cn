@@ -289,6 +289,14 @@ impl Platform {
         }
     }
 
+    /// Tamaño con el que NSUI crea los proyectos nuevos (`ApplicationSettings.DefaultScreenSize`).
+    pub fn default_screen(self) -> (u32, u32) {
+        match self {
+            Platform::Gb | Platform::Gbc | Platform::Gba | Platform::Gen => self.recommended(),
+            _ => self.pixel_perfect(),
+        }
+    }
+
     /// NES y FDS recortan el overscan en RetroArch.
     pub fn checks_overscan(self) -> bool {
         matches!(self, Platform::Nes | Platform::Fds)
