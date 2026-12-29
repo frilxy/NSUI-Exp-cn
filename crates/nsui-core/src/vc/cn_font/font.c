@@ -9,15 +9,43 @@ typedef unsigned int u32;
 #define BLOCK 16384u
 #define LIMIT 0x400000u
 #define CACHE "/nsui-vc-zh-Hans-v1.bin"
+#define LOG "/nsui-vc-font.log"
+
+// Scratch space reserved by the packer, zeroed once per process. Only fixed
+// labels and result codes are logged; never dump buffers or memory addresses.
+typedef struct {
+    u8 *font;
+    u32 rc, actual;
+    char *cursor;
+    char text[768];
+} State;
+_Static_assert(sizeof(State) == 784, "State must match mod.rs");
+
+static void append(State *s, const char *str) {
+    while (*str && s->cursor < s->text + sizeof s->text) *s->cursor++ = *str++;
+}
+static void number(State *s, const char *key, u32 x) {
+    append(s, key);
+    if (s->cursor > s->text + sizeof s->text - 11) return;
+    append(s, "0x");
+    for (int shift = 28; shift >= 0; shift -= 4)
+        *s->cursor++ = "0123456789ABCDEF"[(x >> shift) & 15];
+    *s->cursor++ = '\n';
+}
 
 extern u32 *commands(void);
 extern int send(u32 handle);
 extern void release(u32 handle);
-extern u8 *memory(u32 op, u8 *addr, u32 zero, u32 size);
+extern u8 *memory(u32 op, u8 *addr, u32 zero, u32 size, u32 *rc);
 
-static int request(u32 h) { return send(h) >= 0 && (int)commands()[1] >= 0; }
+static int request(State *s, u32 h) {
+    int rc = send(h);
+    if (rc >= 0) rc = (int)commands()[1];
+    s->rc = rc;
+    return rc >= 0;
+}
 
-static u32 open_file(u32 fs, int nand, u32 flags) {
+static u32 open_file(State *s, u32 fs, int nand, u32 flags, int log) {
     static const u32 title[] = {0x14102, 0x4009b, 0, 0};
     static const u32 romfs[5] = {0};
     u32 *c = commands();
@@ -27,14 +55,14 @@ static u32 open_file(u32 fs, int nand, u32 flags) {
     c[3] = nand ? 2 : 1;
     c[4] = nand ? sizeof title : 1;
     c[5] = nand ? 2 : 3;
-    c[6] = nand ? sizeof romfs : sizeof CACHE;
+    c[6] = nand ? sizeof romfs : log ? sizeof LOG : sizeof CACHE;
     c[7] = flags;
     c[8] = 0;
     c[9] = (c[4] << 14) | 0x802;
     c[10] = (u32)(nand ? title : romfs);
     c[11] = (c[6] << 14) | 2;
-    c[12] = nand ? (u32)romfs : (u32)CACHE;
-    return request(fs) ? c[3] : 0;
+    c[12] = nand ? (u32)romfs : log ? (u32)LOG : (u32)CACHE;
+    return request(s, fs) ? c[3] : 0;
 }
 
 static void close_file(u32 h) {
@@ -43,7 +71,7 @@ static void close_file(u32 h) {
     release(h);
 }
 
-static int transfer(u32 h, u32 off, void *data, u32 n, int write) {
+static int transfer(State *s, u32 h, u32 off, void *data, u32 n, int write) {
     u32 *c = commands();
     c[0] = write ? 0x8030102 : 0x80200c2;
     c[1] = off;
@@ -52,17 +80,20 @@ static int transfer(u32 h, u32 off, void *data, u32 n, int write) {
     c[4] = 1; // flush writes
     c[4 + write] = (n << 4) | (write ? 10 : 12);
     c[5 + write] = (u32)data;
-    return request(h) && c[2] == n;
+    s->actual = 0;
+    if (!request(s, h)) return 0;
+    s->actual = c[2];
+    return s->actual == n;
 }
 
 // Level 3 RomFS. Follow the root's file list, not a fixed offset in the CFA.
-static int locate(u32 h, u32 *start, u32 *length) {
+static int locate(State *s, u32 h, u32 *start, u32 *length) {
     u32 hdr[10], file[24], at;
     const char *name = "cbf_zh-Hans-CN.bcfnt.lz";
-    if (!transfer(h, 0, hdr, sizeof hdr, 0) || hdr[0] != 40 ||
-        !transfer(h, hdr[3] + 12, &at, 4, 0)) return 0;
+    if (!transfer(s, h, 0, hdr, sizeof hdr, 0) || hdr[0] != 40 ||
+        !transfer(s, h, hdr[3] + 12, &at, 4, 0)) return 0;
     for (int count = 0; count < 64 && at < hdr[8]; count++) {
-        if (!transfer(h, hdr[7] + at, file, sizeof file, 0)) return 0;
+        if (!transfer(s, h, hdr[7] + at, file, sizeof file, 0)) return 0;
         at = file[1];
         const u16 *s = (const u16 *)(file + 8);
         u32 i = 0;
@@ -76,11 +107,11 @@ static int locate(u32 h, u32 *start, u32 *length) {
     return 0;
 }
 
-typedef struct { u32 h, off, left, pos, end; u8 *buf; } Input;
+typedef struct { u32 h, off, left, pos, end; u8 *buf; State *state; } Input;
 static int next(Input *in) {
     if (in->pos == in->end) {
         u32 n = in->left < BLOCK ? in->left : BLOCK;
-        if (!n || !transfer(in->h, in->off, in->buf, n, 0)) return -1;
+        if (!n || !transfer(in->state, in->h, in->off, in->buf, n, 0)) return -1;
         in->left -= n;
         in->off += n;
         in->pos = 0;
@@ -126,13 +157,15 @@ static u32 checksum(const u8 *p, u32 n) {
     return v;
 }
 
-static int valid(const u8 *p, u32 size) {
+static int valid(const u8 *p, u32 size, u32 *bad) {
+    *bad = 0;
     if (WORD(p) != CFNT || WORD(p+4) != 0x14feff || WORD(p+8) != 0x3000000 ||
         WORD(p+12) != size || WORD(p+20) != 0x464e4946) return 0;
     // Follow the same block chain as ResFont. Each link points eight bytes
     // past its block header. Only accept the stock FINF/TGLP/CWDH/CMAP layout.
     u32 at = 20, blocks = HALF(p+16), width = 0, map = 0, glyphs = 0;
     for (u32 i = 0; i < blocks; i++) {
+        *bad = at;
         if (at > size-8 || (at & 3)) return 0;
         u32 n = WORD(p+at+4);
         if (n < 8 || n > size-at) return 0;
@@ -141,6 +174,7 @@ static int valid(const u8 *p, u32 size) {
             if (n < 32 || WORD(b+16) != at+n+8) return 0;
             width = WORD(b+20);
             map = WORD(b+24);
+            if (!width || !map) return 0;
         } else if (i == 1) {
             if (WORD(b) != 0x504c4754 || n < 32) return 0;
             u32 sheet = WORD(b+12), sheets = HALF(b+16), off = WORD(b+28);
@@ -169,22 +203,48 @@ static int valid(const u8 *p, u32 size) {
     return at == size && blocks >= 4 && !width && !map;
 }
 
-static void store(u32 fs, u8 *font, u32 n) {
-    u32 h = open_file(fs, 0, 6);
+// Called only after validation. Report missing mappings as FFFF, so a wrong
+// but structurally valid font is distinguishable from the fallback path.
+static u32 glyph(const u8 *p, u32 cp) {
+    for (u32 off = WORD(p+44); off; off = WORD(p+off+8)) {
+        const u8 *m = p+off;
+        if (cp < HALF(m) || cp > HALF(m+2)) continue;
+        u32 count = HALF(m+12), delta = cp-HALF(m);
+        if (!HALF(m+4)) return count+delta;
+        if (HALF(m+4) == 1) return HALF(m+12+2*delta);
+        for (u32 i = 0; i < count; i++)
+            if (HALF(m+14+4*i) == cp) return HALF(m+16+4*i);
+    }
+    return 0xffff;
+}
+
+static void store(State *s, u32 fs, u8 *font, u32 n) {
+    u32 h = open_file(s, fs, 0, 6, 0);
+    number(s, "save.open=", s->rc);
     if (!h) return;
     // Commit the checksum last. Short/interrupted writes never count as hits.
     u32 header[] = {0x3143534e, n, checksum(font, n)};
-    if (transfer(h, sizeof header, font, n, 1)) transfer(h, 0, header, sizeof header, 1);
+    if (transfer(s, h, sizeof header, font, n, 1) && transfer(s, h, 0, header, sizeof header, 1))
+        append(s, "save=ok\n");
+    else {
+        number(s, "save.failed=", s->rc);
+        number(s, "save.actual=", s->actual);
+    }
     close_file(h);
 }
 
-static u8 *load(u32 fs, int nand) {
-    u32 h = open_file(fs, nand, 1);
+static u8 *load(State *s, u32 fs, int nand) {
+    u32 h = open_file(s, fs, nand, 1, 0);
+    number(s, nand ? "title.open=" : "cache.open=", s->rc);
     if (!h) return 0;
-    u32 start = 0, length = 0, head[4], n, skip = 0;
+    u32 start = 0, length = 0, head[4], n, skip = 0, bad;
     u8 *font = 0;
-    if (nand && !locate(h, &start, &length)) goto done;
-    if (!transfer(h, start, head, sizeof head, 0)) goto done;
+    const char *stage = "romfs";
+    if (nand && !locate(s, h, &start, &length)) goto done;
+    stage = "read-header";
+    if (!transfer(s, h, start, head, sizeof head, 0)) goto done;
+    number(s, "header=", head[0]);
+    stage = "format";
     if (!nand) {
         if (head[0] != 0x3143534e) goto done;
         n = head[1];
@@ -198,28 +258,65 @@ static u8 *load(u32 fs, int nand) {
         if (!n) n = head[1];
         if (length <= skip) goto done;
     }
+    number(s, "size=", n);
+    stage = "size";
     if (n < 128 || n > LIMIT) goto done;
     u32 pages = (n + 4095) & ~4095u;
     u32 bytes = pages + (skip ? BLOCK : 0);
-    font = memory(0x10003, 0, 0, bytes); // MEMOP_ALLOC_LINEAR, GPU readable
+    stage = "linear-alloc";
+    font = memory(0x10003, 0, 0, bytes, &s->rc); // MEMOP_ALLOC_LINEAR, GPU readable
+    number(s, "alloc=", s->rc);
     if (!font) goto done;
-    Input in = {h, start+skip, length-skip, 0, 0, font+pages};
-    int ok = skip ? unpack(&in, font, n) : transfer(h, start, font, n, 0);
-    if (!ok || !valid(font, n) || (!nand && checksum(font, n) != head[2])) {
-        memory(1, font, 0, bytes);
-        font = 0;
-    } else if (nand) store(fs, font, n);
+    Input in = {h, start+skip, length-skip, 0, 0, font+pages, s};
+    stage = skip ? "lz11" : "read-data";
+    if (!(skip ? unpack(&in, font, n) : transfer(s, h, start, font, n, 0))) goto invalid;
+    if (skip) append(s, "lz11=ok\n");
+    stage = "cfnt";
+    if (!valid(font, n, &bad)) {
+        number(s, "bad.block=", bad);
+        goto invalid;
+    }
+    stage = "checksum";
+    if (!nand && checksum(font, n) != head[2]) goto invalid;
+    append(s, "cfnt=ok\n");
+    number(s, "U+8FDB=", glyph(font, 0x8fdb));
+    number(s, "U+5355=", glyph(font, 0x5355));
+    if (nand) store(s, fs, font, n);
+    goto done;
+invalid:
+    memory(1, font, 0, bytes, 0);
+    font = 0;
 done:
+    if (!font) {
+        append(s, "failed="); append(s, stage);
+        number(s, "\nrc=", s->rc);
+        number(s, "last.io.bytes=", s->actual);
+    }
     close_file(h);
     return font;
 }
 
-u8 *font_get(u8 *shared, u32 *fs, u8 **state) {
-    if (!*state && *fs) {
-        u8 *font = load(*fs, 0);
-        if (!font) font = load(*fs, 1);
-        *state = font ? font : (u8 *)1;
+u8 *font_get(u8 *shared, u32 *fs, State *s) {
+    if (!s->font && *fs) {
+        s->cursor = s->text;
+        append(s, "NSUI VC font rc2\ntitle=0004009B00014102\n");
+        u8 *font = load(s, *fs, 0);
+        if (font) append(s, "selected=cache\n");
+        else {
+            font = load(s, *fs, 1);
+            append(s, font ? "selected=title\n" : "selected=system\n");
+        }
+        s->font = font ? font : (u8 *)1;
+        // A failed log write must never prevent returning the chosen font.
+        u32 h = open_file(s, *fs, 0, 6, 1);
+        if (h) {
+            u32 *c = commands();
+            c[0] = 0x8050080; c[1] = 0; c[2] = 0; // truncate previous launch
+            send(h);
+            transfer(s, h, 0, s->text, s->cursor - s->text, 1);
+            close_file(h);
+        }
     }
-    if ((u32)*state > 1) return *state;
+    if ((u32)s->font > 1) return s->font;
     return shared ? shared + 128 : 0;
 }

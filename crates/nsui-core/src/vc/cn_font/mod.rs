@@ -5,6 +5,20 @@ use nsui_formats::{lz::blz_decompress, sha256_hex};
 const LOADER: &[u8] = include_bytes!("font.bin");
 const BASE: usize = 0x100000;
 const TABLE: usize = 4112;
+const STATE: usize = 16 + 768; // ARM32 State in font.c
+
+// The SDK normally assigns all remaining commit to its heaps. Azahar may
+// report an over-limit reservation but still let the later linear alloc pass.
+// Budget 0x410000 (4 MiB font + 16 KiB input, rounded up) before subtracting
+// current commit. Never change the OS limit or the fixed SDK heap addresses.
+fn heap_budget(getter: usize) -> (usize, usize) {
+    match getter {
+        0x899e4 => (0x8f710, 5), // SNES uses r5, before its 96 MiB cap
+        0x8edbc => (0x95030, 5),
+        0x88ce0 => (0x8eee4, 5),
+        _ => (0, 4), // GB / NES: fourth startup BL, plus 12 bytes
+    }
+}
 
 fn word(b: &[u8], at: usize) -> usize {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize
@@ -36,6 +50,23 @@ pub(crate) fn install(base: &mut BaseCia) -> Result<()> {
         _ => return Err(unsupported()),
     };
     let ro = word(&x, 32);
+    let (mut budget, reg) = heap_budget(getter);
+    if budget == 0 {
+        let call = word(&code, 12);
+        if call >> 24 != 0xeb {
+            return Err(unsupported());
+        }
+        budget = 32 + (call & 0xffffff) * 4;
+    }
+    if budget + 12 > code.len()
+        || word(&code, budget) != (0xe1a00000 | reg << 12)
+        || word(&code, budget + 4) >> 24 != 0xeb
+        || word(&code, budget + 8) != (0xe0400000 | reg << 16)
+    {
+        return Err(unsupported());
+    }
+    // mov rN,r0 -> sub rN,r0,#0x410000 (0x41 ROR 16)
+    put(&mut code, budget, 0xe2400841 | reg << 12);
     let data = word(&x, 48);
     let end = data as u64 + word(&x, 56) as u64 + word(&x, 60) as u64;
     if ro != BASE + word(&x, 20) * 4096
@@ -66,7 +97,7 @@ pub(crate) fn install(base: &mut BaseCia) -> Result<()> {
     }
     code.resize(relocated - BASE, 0);
     code.extend_from_within(table..table + TABLE);
-    code.resize((state + 4 - BASE).next_multiple_of(4096), 0);
+    code.resize((state + STATE - BASE).next_multiple_of(4096), 0);
     code[table..table + LOADER.len()].copy_from_slice(LOADER);
     put(&mut code, table + 12, fs);
     put(&mut code, table + 16, state);
@@ -86,7 +117,7 @@ pub(crate) fn install(base: &mut BaseCia) -> Result<()> {
     put(&mut x, 36, (data - split) / 4096);
     put(&mut x, 40, ro_end - split);
     put(&mut x, 52, (BASE + code.len() - data) / 4096);
-    put(&mut x, 56, state + 4 - data);
+    put(&mut x, 56, state + STATE - data);
     put(&mut x, 60, 0);
     x[13] &= !1; // uncompressed ExeFS
     for offset in [0x248, 0x648] {
@@ -130,6 +161,13 @@ mod tests {
             assert_eq!(word(x, 48) + word(x, 52) * 4096, BASE + code.len());
             assert_eq!(x[13] & 1, 0);
             assert_eq!(x[0x248] & 0x81, 0x81);
+            let reserve = if name.starts_with("snes") {
+                0xe2405841u32
+            } else {
+                0xe2404841
+            };
+            assert!(code.chunks_exact(4).any(|w| w == reserve.to_le_bytes()));
+            assert!(code.windows(17).any(|w| w == b"/nsui-vc-font.log"));
             assert!(code.windows(LOADER.len() - 20).any(|s| s == &LOADER[20..]));
             assert!(install(&mut b).is_err());
             if let Some(dir) = std::env::var_os("VC_TEST_OUT") {
