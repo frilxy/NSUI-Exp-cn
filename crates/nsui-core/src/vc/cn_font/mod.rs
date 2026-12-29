@@ -5,90 +5,11 @@ use nsui_formats::{lz::blz_decompress, sha256_hex};
 const LOADER: &[u8] = include_bytes!("font.bin");
 const BASE: usize = 0x100000;
 const TABLE: usize = 4112;
-const STATE: usize = 2048; // ARM32 State in font.c
-const CACHE: &str = "/3ds/3dfc/cache/zh-Hans.3dfc";
-const LOG: &str = "/3ds/3dfc/logs/nsui-vc.log";
-
-// Move constants into already reserved data-page padding. The freestanding
-// loader has only 4112 executable bytes; no pointers are persisted to SD.
-fn init_state(state: &mut [u8]) {
-    let (crc, rest) = state[32..].split_at_mut(1024);
-    for i in 0..256u32 {
-        let mut v = i;
-        for _ in 0..8 {
-            v = (v >> 1) ^ if v & 1 == 0 { 0 } else { 0xedb88320 };
-        }
-        put(crc, i as usize * 4, v as usize);
-    }
-    let (paths, rest) = rest.split_at_mut(8 * 40);
-    for (slot, path) in paths.chunks_exact_mut(40).zip([
-        "/3ds",
-        "/3ds/3dfc",
-        "/3ds/3dfc/cache",
-        "/3ds/3dfc/logs",
-        CACHE,
-        &format!("{CACHE}.tmp"),
-        &format!("{CACHE}.bak"),
-        LOG,
-    ]) {
-        assert!(path.len() < slot.len());
-        slot[..path.len()].copy_from_slice(path.as_bytes());
-    }
-    let (text, labels) = rest.split_at_mut(12 * 32);
-    for (slot, line) in text.chunks_exact_mut(32).zip([
-        "[3DFC]\napp=nsui-vc\nformat=1",
-        "title_id=0004009B00014102",
-        "last_rc=",
-        "cache=",
-        "title=",
-        "alloc=",
-        "bytes=",
-        "bad_block=",
-        "U+8FDB=",
-        "U+5355=",
-        "save=",
-        "source=",
-    ]) {
-        slot.fill(b' ');
-        slot[31] = b'\n';
-        let start = if line.ends_with('=') {
-            16 - line.len()
-        } else {
-            0
-        };
-        slot[start..start + line.len()].copy_from_slice(line.as_bytes());
-        if start != 0 {
-            slot[16..20].copy_from_slice(b"skip");
-        }
-    }
-    for (slot, label) in labels.chunks_exact_mut(16).zip([
-        "romfs",
-        "read_header",
-        "unsupported",
-        "format",
-        "wrong_title",
-        "file_size",
-        "lz_header",
-        "size",
-        "linear_alloc",
-        "lz11",
-        "read_data",
-        "bad_crc",
-        "invalid_cfnt",
-        "ok",
-        "failed",
-        "system",
-        "cache",
-        "title",
-    ]) {
-        slot.fill(b' ');
-        slot[..label.len()].copy_from_slice(label.as_bytes());
-    }
-}
+const STATE: usize = 4; // ARM32 pointer to the live font, initialized to NULL
 
 // The SDK normally assigns all remaining commit to its heaps. Azahar may
 // report an over-limit reservation but still let the later linear alloc pass.
-// Budget 0x410000 (4 MiB font + 32 KiB input, rounded up) before subtracting
+// Budget 0x410000 (4 MiB font + up to 64 KiB at that size) before subtracting
 // current commit. Never change the OS limit or the fixed SDK heap addresses.
 fn heap_budget(getter: usize) -> (usize, usize) {
     match getter {
@@ -187,7 +108,6 @@ pub(crate) fn install(base: &mut BaseCia) -> Result<()> {
     code.resize(relocated - BASE, 0);
     code.extend_from_within(table..table + TABLE);
     code.resize((state + STATE - BASE).next_multiple_of(4096), 0);
-    init_state(&mut code[state - BASE..state - BASE + STATE]);
     code[table..table + LOADER.len()].copy_from_slice(LOADER);
     put(&mut code, table + 12, fs);
     put(&mut code, table + 16, state);
@@ -211,7 +131,7 @@ pub(crate) fn install(base: &mut BaseCia) -> Result<()> {
     put(&mut x, 60, 0);
     x[13] &= !1; // uncompressed ExeFS
     for offset in [0x248, 0x648] {
-        x[offset] |= 0x81; // title content access and SDMC read/write
+        x[offset] |= 0x01; // title access only; preserve the template's SD permissions
     }
     base.set_exefs(".code", code)?;
     base.exheader = x;
@@ -223,26 +143,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn state_matches_3dfc_v1() {
-        let mut data = [0; STATE];
-        init_state(&mut data);
-        let crc = b"123456789".iter().fold(u32::MAX, |v, &ch| {
-            (v >> 8) ^ word(&data, 32 + usize::from(v as u8 ^ ch) * 4) as u32
-        });
-        assert_eq!(!crc, 0xcbf43926);
-        let paths = &data[1056..1376];
-        for (index, expected) in [
-            (4, CACHE),
-            (5, &format!("{CACHE}.tmp")),
-            (6, &format!("{CACHE}.bak")),
-            (7, LOG),
-        ] {
-            let slot = &paths[index * 40..][..40];
-            assert_eq!(slot.split(|&v| v == 0).next().unwrap(), expected.as_bytes());
+    fn direct_loader_only_uses_the_nand_font() {
+        let name = b"cbf_zh-Hans-CN.bcfnt.lz";
+        assert!(LOADER.windows(name.len()).any(|w| w == name));
+        for path in ["/3ds/", "sdmc:", "nsui-vc", ".3dfc", ".log"] {
+            assert!(!LOADER.windows(path.len()).any(|w| w == path.as_bytes()));
         }
-        assert!(data[1376..1760]
-            .chunks_exact(32)
-            .all(|row| row[31] == b'\n'));
     }
 
     #[test]
@@ -273,7 +179,9 @@ mod tests {
             assert_eq!(word(x, 48), word(&old, 48));
             assert_eq!(word(x, 48) + word(x, 52) * 4096, BASE + code.len());
             assert_eq!(x[13] & 1, 0);
-            assert_eq!(x[0x248] & 0x81, 0x81);
+            for offset in [0x248, 0x648] {
+                assert_eq!(x[offset], old[offset] | 1, "{name} FS permissions");
+            }
             let reserve = if matches!(name, "gb_vc_linking" | "gbc_vc_new") {
                 0xe2440841
             } else if name.starts_with("snes") {
@@ -282,9 +190,8 @@ mod tests {
                 0xe2404841
             };
             assert!(code.chunks_exact(4).any(|w| w == reserve.to_le_bytes()));
-            for path in [CACHE, LOG] {
-                assert!(code.windows(path.len()).any(|w| w == path.as_bytes()));
-            }
+            let state = word(x, 48) + word(x, 56) - STATE;
+            assert_eq!(word(code, state - BASE), 0, "{name} initial state");
             assert!(code.windows(LOADER.len() - 20).any(|s| s == &LOADER[20..]));
             assert!(install(&mut b).is_err());
             if let Some(dir) = std::env::var_os("VC_TEST_OUT") {
