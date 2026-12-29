@@ -30,15 +30,12 @@ release:
     svc #0x23
     bx lr
 memory:
-    push {r4, r5, r6, lr}
-    ldr r5, [sp, #16]
+    push {r4, lr}
     mov r4, #3
     cmp r0, #1
     moveq r4, #0
     svc #1
-    cmp r5, #0
-    strne r0, [r5]
     cmp r0, #0
     moveq r0, r1
     movne r0, #0
-    pop {r4, r5, r6, pc}
+    pop {r4, pc}

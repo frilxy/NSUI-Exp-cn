@@ -6,7 +6,7 @@ use crate::base::BaseCia;
 const TOUCH: &str = "触摸下屏进入\nVirtual Console 菜单";
 const HOME: &str = "\u{e073} 返回 HOME 菜单";
 const HELP: &str = "快照可保存当前的游戏进度\n和游戏内存档，随时可以读取。";
-const WARN: &str = "读取快照会覆盖当前进度\n和游戏内存档。\n详情请参阅说明书。";
+const WARN: &str = "读取快照会覆盖当前进度\n和游戏内存档。";
 const JOIN: &str = "请在其他主机上打开\n下载游玩，选择 Nintendo 3DS\n并按提示操作。";
 const UPDATE: &str = "其他玩家如需更新主机，\n请先完成更新再加入。";
 const MENU: &[&str] = &[
@@ -36,7 +36,7 @@ const MENU: &[&str] = &[
     "快照",
     HELP,
     "要启用快照吗？",
-    "\x02\x11每次创建快照时，当前的游戏状态（包括游戏内存档）都会被保存。\n读取快照会覆盖当前进度和游戏内存档。\n详情请参阅说明书。\x02\x10",
+    "\x02\x11每次创建快照时，当前的游戏状态（包括游戏内存档）都会被保存。\n读取快照会覆盖当前进度和游戏内存档。\x02\x10",
     "现在创建快照吗？",
     "当前的游戏进度会消失。",
     HELP,
@@ -193,7 +193,7 @@ fn translate(dir: &str, data: &[u8]) -> Option<Vec<u8>> {
             if row.contains("Each time you create") {
                 s = MENU[26];
             } else if row.contains("Depending on usage") {
-                s = "根据使用情况，存档数据可能会被删除。\n详情请参阅电子说明书。";
+                s = "根据使用情况，存档数据可能会被删除。";
             }
         }
         if i == 8 && row.contains("cannot be restored") {
@@ -264,6 +264,7 @@ mod tests {
                 };
                 let src = decode(before);
                 let dst = decode(&after);
+                assert!(!dst.contains("说明书"), "{name} {path}");
                 assert!(dst.starts_with('\u{feff}') && dst.ends_with('\0'));
                 assert_eq!(src.matches('\0').count(), dst.matches('\0').count(), "{name} {path}");
                 if dst.contains("继续游戏") {

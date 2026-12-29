@@ -1,17 +1,23 @@
-# 中文 VC 与 3DFC v1
+# 中文 VC：NAND 字库直读（RC3）
 
-勾选中文 VC 菜单并重新导出 CIA。旧安装包不会因升级打包器而自动更新。仅支持已识别的 GB/GBC、NES/FDS（含下载游玩）和 SNES 模板；不支持的代码版本会明确拒绝，不猜测地址。
+在「游戏」页勾选「下屏菜单使用简体中文」并重新导出、安装 CIA。仅支持已识别的 GB/GBC、NES/FDS（含下载游玩）和 SNES 模板。旧包不会因更新打包器而自动改变。关闭时仍保留模板原有的菜单和字体逻辑。
 
-VC 没有 libctru 或 Citro2D。这里用独立的 ARM11 加载器实现 [3DFC v1 文件协议](https://github.com/frilxy/3ds-font-cache/blob/main/docs/format.md)，不是直接链接 3DSX 库。预留 `0x410000` 字节预算（联机 GB/GBC 从线性池预留），用单份线性内存读取或解压，先保存未重定位的 `CFNT`，再由 VC 的 ResFont 处理。不会修改全局共享字体。
+## 加载顺序
 
-## 存储和诊断
+原生 VC 没有 libctru 或 Citro2D，采用独立 ARM11 加载器。每次启动时，在模板的文件服务就绪后首次取字体时只读打开 NAND 标题 `0004009B00014102` 的 RomFS，定位 `cbf_zh-Hans-CN.bcfnt.lz`。不检查地区或当前系统字体的汉字覆盖情况。兼容 LZ11 普通头、扩展头以及未压缩的 CFNT v3。校验 FINF、TGLP、CWDH、CMAP 结构后，交由 VC 的 ResFont 在原位重定位，后续仅复用进程内指针。不修改全局共享内存。
 
-- `sdmc:/3ds/3dfc/cache/zh-Hans.3dfc`：32 字节小端头，核对版本、简中字体标题、长度、CRC32 和字体结构。首次提取需要能访问本机 `cbf_zh-Hans-CN.bcfnt.lz`。临时文件 `.tmp` 刷新并回读验证后替换，正式文件缺失时可恢复 `.bak`。不要分发本机字体缓存。
-- `sdmc:/3ds/3dfc/logs/nsui-vc.log`：所有中文 VC 共用的精简诊断记录，使用固定宽度字段，读取时去掉两侧空格。`cache`、`title` 为加载结果或打开错误码，`alloc` 为内存申请结果，`bytes` 为字库长度，`save` 为写入结果，`source` 为最终来源。`last_rc` 仅供辅助，格式错误时也可能是零。`U+8FDB`（进）、`U+5355`（单）为候选字库字形索引，`0x0000FFFF` 表示未找到。无日志时先检查是否重新打包以及 SD 是否可写。
-- `source=title` 且 `save=ok` 后再次运行通常为 `source=cache`。`cache=unsupported` 表示保护未来格式，当前只在内存使用本机字库。`source=system` 时共享字体可能缺字。旧 NSC1 根目录文件留给旧程序使用。
+加载器不申请额外的 SDMC 权限，不打开 SD 卡，也不产生任何字体文件或诊断日志。旧 NSC1、3DFC 缓存不读取、不迁移、不删除。若标题不存在、权限不足、解压或结构校验失败、内存不足，则返回原系统共享字体，可能缺字。旧程序所需文件请保留。VC 自己的游戏数据和存档读写与字体加载无关。
 
-## 维护与验证
+## 内存与维护
 
-运行 `sh crates/nsui-core/src/vc/cn_font/build.sh` 编译 ARM 入口和 Thumb 代码（Clang、LLD；Zig CC 包装器需 `TARGET=thumb-freestanding-eabi`）。链接器限制 4112 字节。Rust 导出器在数据页预填 CRC 表、路径和诊断字段；修改 `State` 或枚举顺序时两侧必须同步。运行 `cargo test --workspace` 后用 `bash scripts/build-wasm.sh` 同步前端引擎。
+保留 RC2 的 `0x410000` 字节启动预算，联机 GB/GBC 仍从线性池预算中预留。最大字库为 4 MiB。先分配按 4 KiB 向上对齐的线性字体内存，再按 256、128、64、32 KiB 顺序选择不超剩余预算且能成功分配的独立临时块。未压缩字体不申请临时块。无论解压是否成功，临时块都按其完整地址和大小单独释放，不拆分活跃的字体分配；失败还会释放字体，成功后字体随进程退出回收。释放临时块不会扩大 VC 在启动时已固定的 SDK 堆。
 
-回归时使用隔离 SD：先用空缓存和本机字体测试创建，再让 3dsDL 读取；反向只提供 3dsDL 的缓存，确认 VC 不再挂载字体标题。另测损坏 CRC、错误 Title ID、截断文件、备份恢复、未来格式保护和缺失时回退。模拟器截图不代替实机验证。
+用 `sh crates/nsui-core/src/vc/cn_font/build.sh` 重建 ARM 入口和 Thumb 代码（Clang、LLD；Zig CC 包装器需 `TARGET=thumb-freestanding-eabi`），链接上限 4112 字节。Rust 导出器仅为加载器预留一个 32 位进程状态指针。运行 `cargo test --workspace` 后用 `bash scripts/build-wasm.sh` 同步 Web 和桌面引擎。
+
+验证时在带本机简中标题的隔离环境观察「进」「单」等字；仅提供旧缓存而无字体标题时应改走回退。对比运行前后的 SD 卡，确认旧字体文件不变且无新字体目录或日志。模拟器不能代替实体主机验证。
+
+## HOME 菜单元数据
+
+新建和导入图标均按小端写入全区值 `0x7FFFFFFF`。启用中文不再改变区域。CIA 内容索引 0 是主程序，1 是电子说明书，2 是下载游玩。打包器不复制模板的说明书；普通包只含 0，下载游玩父包保留 0 和 2。中文快照提示保留存档风险警告，不再提示查阅原游戏说明书。
+
+这些检查只覆盖导出文件，不代表实机 HOME 菜单一定隐藏按钮。若仍有异常，请记录主机地区、系统版本、是否有 HOME 菜单补丁、Title ID，以及按钮是在首次选中还是游戏挂起后出现。可使用未占用的新 Title ID 做对照，保留原版和存档。

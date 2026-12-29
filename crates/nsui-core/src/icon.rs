@@ -56,23 +56,13 @@ pub struct IconFlags {
     pub show_on_activity_log: bool,
     pub disable_save_backups: bool,
     pub new3ds_exclusive: bool,
-    /// Marca el título como región CHN. FontSwap lee el lockout del SMDH del
-    /// ExeFS y, si solo tiene el bit de China, elige la fuente `cn` completa.
-    /// El título deja de ser region-free; FontSwap ya exige Luma3DS.
-    pub fontswap_cn: bool,
 }
 
 /// `ApplyFlags`: región libre, calificaciones y banderas del SMDH.
-/// Para los VC con menú inferior chino se usa la región CHN como marca que
-/// FontSwap reconoce para cambiar automáticamente a la fuente simplificada.
 pub fn apply_flags(smdh: &mut [u8], f: IconFlags) {
     smdh[0x2008..0x2018].fill(0x20);
-    if f.fontswap_cn {
-        // Solo el bit CHN (SMDH region lockout bit 4).
-        smdh[0x2018..0x201C].copy_from_slice(&0x10u32.to_le_bytes());
-    } else {
-        smdh[0x2018..0x201C].copy_from_slice(&[0x7F, 0xFF, 0xFF, 0xFF]);
-    }
+    // Region lockout is a little-endian u32, independent of the menu language.
+    smdh[0x2018..0x201C].copy_from_slice(&0x7fff_ffffu32.to_le_bytes());
     let mut v: u32 = 0x1 | 0x4 | 0x80;
     if f.auto_save_on_exit {
         v |= 0x10;
@@ -139,16 +129,18 @@ mod tests {
     }
 
     #[test]
-    fn fontswap_cn_marker_uses_only_the_chn_region_bit() {
+    fn imported_region_is_replaced_without_losing_save_flags() {
         let mut s = smdh();
-        apply_flags(&mut s, IconFlags { fontswap_cn: true, ..IconFlags::default() });
-        assert_eq!(&s[0x2018..0x201C], &[0x10, 0, 0, 0]);
+        s[0x2018] = 0x10;
+        apply_flags(&mut s, IconFlags { auto_save_on_exit: true, disable_save_backups: true, ..IconFlags::default() });
+        assert_eq!(&s[0x2018..0x201C], &[0xff, 0xff, 0xff, 0x7f]);
+        assert_eq!(&s[0x2028..0x202c], &0x495u32.to_le_bytes());
     }
 
     #[test]
     fn default_lockout_stays_region_free() {
         let mut s = smdh();
         apply_flags(&mut s, IconFlags::default());
-        assert_eq!(&s[0x2018..0x201C], &[0x7F, 0xFF, 0xFF, 0xFF]);
+        assert_eq!(&s[0x2018..0x201C], &[0xff, 0xff, 0xff, 0x7f]);
     }
 }

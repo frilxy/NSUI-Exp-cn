@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Ícono
         let i24 = compose_icon(&assets, None, IconFrame::Nintendo, false, 24, true)?;
         let i48 = compose_icon(&assets, None, IconFrame::Nintendo, false, 48, true)?;
-        let flags = IconFlags { auto_save_on_exit: forwarder, show_on_activity_log: p["HideFromActivityLog"] == "False", disable_save_backups: true, new3ds_exclusive: false, fontswap_cn: false };
+        let flags = IconFlags { auto_save_on_exit: forwarder, show_on_activity_log: p["HideFromActivityLog"] == "False", disable_save_backups: true, new3ds_exclusive: false };
         let smdh = build_smdh(&assets, &p["CIAShortName"], &p["CIALongName"], &p["CIAPublisher"], &i24, &i48, flags)?;
         let icon_ok = smdh == ex.get("icon").unwrap().data;
         // Banner
