@@ -30,6 +30,7 @@ export const engine_clear_ips: (a: number) => void;
 export const engine_ips_count: (a: number) => number;
 export const engine_method_options: (a: number, b: number, c: number, d: number, e: number) => void;
 export const engine_preview_border: (a: number, b: number, c: number, d: number) => void;
+export const engine_preview_bottom: (a: number, b: number, c: number, d: number) => void;
 export const engine_game_area: (a: number, b: number, c: number, d: number) => void;
 export const engine_set_footer_font: (a: number, b: number, c: number) => void;
 export const engine_rom_info: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

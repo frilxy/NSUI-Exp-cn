@@ -90,6 +90,10 @@ export class Engine {
    */
   preview_border(options: string): Uint8Array;
   /**
+   * Vista previa de la pantalla de abajo (RGBA de 320×240), vacía si no lleva imagen.
+   */
+  preview_bottom(options: string): Uint8Array;
+  /**
    * Rectángulo del juego en la pantalla de arriba: [x, y, ancho, alto].
    */
   game_area(options: string): Uint32Array;
@@ -151,6 +155,7 @@ export interface InitOutput {
   readonly engine_ips_count: (a: number) => number;
   readonly engine_method_options: (a: number, b: number, c: number, d: number, e: number) => void;
   readonly engine_preview_border: (a: number, b: number, c: number, d: number) => void;
+  readonly engine_preview_bottom: (a: number, b: number, c: number, d: number) => void;
   readonly engine_game_area: (a: number, b: number, c: number, d: number) => void;
   readonly engine_set_footer_font: (a: number, b: number, c: number) => void;
   readonly engine_rom_info: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
