@@ -18,9 +18,12 @@ NSUI-Exp 是 **New Super Ultimate Injector for 3DS**（NSUI beta 27，Asdolo）�
   （Source Han Sans SC），避免生成的 3D 横幅底部出现缺字；不含中文时仍使用上游的
   Liberation Sans。字体按需加载，不影响首次打开页面。
 
-- GB、GBC、NES、FDS、SNES 的 **Virtual Console** 项目在「游戏」页可勾选「下屏菜单使用简体中文（需主机中文字库）」。只有界面语言为简体中文（或之前已经启用）时该选项才会显示；默认不勾选，避免没有中文字库的主机出现缺字。旧项目也要手动勾选并重新生成 CIA。关闭时保留原始菜单。
+- GB、GBC、NES、FDS、SNES 的 **Virtual Console** 项目在「游戏」页可勾选「下屏菜单使用简体中文（自动缓存字库）」。此选项默认关闭，仅在简体中文界面或项目已启用时显示。旧包需要重新生成并安装。关闭时保留原始菜单和字体加载方式。
 - VC 菜单的英文→简体中文对照见 [`docs/zh-vc-menu.tsv`](docs/zh-vc-menu.tsv)。
-- 下屏沿用主机系统字体。打包器的中文字体只用于界面和横幅，不会进入 VC 菜单；主机需要简体中文字库（例如 SChinese 系统补丁的 Noto Sans CN）。只有英文/日文字库的主机可能缺字。开启时会替换包内各语言的菜单文本，主机语言不会改变菜单语言。游戏正文不变。GBA、Game Gear、PC Engine 和模拟器转发器不适用。
+- 新版中文 VC 与 [3DFC v1](https://github.com/frilxy/3ds-font-cache/blob/main/docs/format.md) 应用（如 3dsDL RC2、RC3）共用 `sdmc:/3ds/3dfc/cache/zh-Hans.3dfc`。命中时不读取 NAND；首次使用或缓存损坏时读取本机简中字体标题 `0004009B00014102` 并解压校验。程序不包含系统字库，不需要 FontSwap 插件。RC1、RC2 的根目录旧缓存不读取、不迁移、不删除。
+- 沿用 RC2 的分模板内存预留。VC 专用加载器直接在线性内存中加载字体，使用 32 KiB 分块、CRC32、临时文件回读与备份恢复，不覆盖更高版本的缓存。具体实现见 [VC 字库说明](docs/vc-font.md)。
+- SD 卡可写时，`sdmc:/3ds/3dfc/logs/nsui-vc.log` 记录最近一次中文 VC 启动。`source=cache` 表示命中缓存，`title` 表示从本机提取，`system` 表示回退。排查问题时请先复制日志再运行其他游戏。
+- SD 卡无法写入时，当次仍可使用成功提取的字体。若没有有效缓存且系统缺少该字体标题、访问失败或内存不足，程序会沿用系统共享字体，部分汉字可能缺失。保留原有 FontSwap 简中区域标记。中文包的可执行段使用未压缩格式，安装包会变大。菜单语言不随主机语言变化，游戏正文不变。GBA、Game Gear、PC Engine 和模拟器转发器不适用。
 - 上游同步：新建 GB/GBC 项目默认 267×240，Mega Drive 默认 342×240；GB/GBC 的边框或背景在按住 SELECT/START 启动时显示，正常启动时两侧为黑。编辑器背景预览同时显示上、下屏；已保存的旧项目不会自动改变屏幕尺寸。
 - 中文游戏名可以直接使用：NSUI-Exp 会把标题写入 SMDH 的全部 16 个语言字段，
   在系统语言为中文的 3DS 上可以正常显示。
@@ -135,7 +138,7 @@ npm run dev       # 开发模式
 - 推送到 `cn` 后自动构建 **Windows** 与 **Linux**（AppImage）；
 - 如果 fork 的 Actions 未启用或被 GitHub 限制，请先在仓库的 Actions 页面启用工作流，或手动运行 `NSUI-Exp escritorio (cn)`；
 - **macOS**（Intel + Apple Silicon）在 Actions 页面手动触发；
-- 构建产物上传到本仓库的 [`escritorio` 预发布](https://github.com/frilxy/NSUI-Exp-cn/releases/tag/escritorio)。
+- [最新正式版](https://github.com/frilxy/NSUI-Exp-cn/releases/latest)提供经过验证的版本化安装包；`cn` 自动构建仍更新 [`escritorio` 预发布](https://github.com/frilxy/NSUI-Exp-cn/releases/tag/escritorio)，其他分支的手动构建只生成 Actions 附件。
 
 桌面版包内自带 `recursos/`，不需要联网即可使用；也可以在界面中连接自己的资源站点。
 

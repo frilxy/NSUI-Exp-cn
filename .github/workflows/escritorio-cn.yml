@@ -1,5 +1,5 @@
 # Versión de escritorio de NSUI-Exp (Tauri) para Windows, Linux y Mac.
-# Cada sistema sube su .zip (programa + carpeta recursos) a la Release «escritorio».
+# Las ramas de prueba solo generan artefactos. cn mantiene la compilación continua.
 # Windows y Linux se compilan solos con cada cambio; Mac solo a mano (Actions → Run workflow),
 # porque en repos privados cada minuto de Mac cuenta como 10.
 name: NSUI-Exp escritorio (cn)
@@ -97,7 +97,17 @@ jobs:
           fi
           ls -la
 
+      - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/cn'
+        with:
+          name: desktop-${{ matrix.sistema }}
+          path: salida/NSUI-Exp-escritorio-*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Subir a Releases (reemplaza el archivo de este sistema)
+        if: github.ref == 'refs/heads/cn'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

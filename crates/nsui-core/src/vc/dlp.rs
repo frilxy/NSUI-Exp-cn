@@ -50,6 +50,7 @@ pub fn child_cia(
         }
         b.set_exefs(".code", code)?;
     }
+    if menu_zh { super::cn_font::install(&mut b)?; }
     b.set_exefs("icon", icon.to_vec())?;
     // NSUI no toca la copia del ExHeader en el descriptor de acceso (0x601) del hijo.
     let tid = parse_tid5(tid5)?;

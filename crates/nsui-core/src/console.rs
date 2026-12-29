@@ -517,6 +517,10 @@ fn export_generic(p: &Project, m: &MethodInfo, assets: &Assets) -> Result<Export
         }
         _ => return Err(Error::Invalid(format!("Método «{}» no disponible para {}.", m.name, p.platform.name()))),
     }
+    // Los parches BCLIM anteriores usan offsets del .code comprimido.
+    if menu_zh_enabled(p, m) {
+        vc::cn_font::install(&mut base)?;
+    }
     // Pantalla inferior: forwarders de RetroArch, VirtuaNES y Snes9x.
     if m.kind != MethodKind::VirtualConsole {
         if let Some(b) = bottom {
