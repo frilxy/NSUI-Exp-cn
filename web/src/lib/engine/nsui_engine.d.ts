@@ -65,6 +65,10 @@ export class Engine {
    * Vista previa de un borde de NSUI o del propio (RGBA de 400×240).
    */
   preview_border(options: string): Uint8Array;
+  /**
+   * Vista previa de la pantalla de abajo (RGBA de 320×240), vacía si no lleva imagen.
+   */
+  preview_bottom(options: string): Uint8Array;
   set_icon_image(data: Uint8Array): void;
   set_footer_font(data: Uint8Array): void;
   set_banner_image(data: Uint8Array): void;
@@ -150,6 +154,7 @@ export interface InitOutput {
   readonly engine_preview_banner: (a: number, b: number, c: number, d: number) => void;
   readonly engine_preview_banner_3d: (a: number, b: number, c: number, d: number) => void;
   readonly engine_preview_border: (a: number, b: number, c: number, d: number) => void;
+  readonly engine_preview_bottom: (a: number, b: number, c: number, d: number) => void;
   readonly engine_preview_icon: (a: number, b: number, c: number, d: number) => void;
   readonly engine_release_info: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
   readonly engine_rom_info: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

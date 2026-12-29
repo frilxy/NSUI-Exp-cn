@@ -209,10 +209,15 @@ pub fn replace_at(dst: &mut Vec<u8>, src: &[u8], at: usize) {
     dst[at..at + src.len()].copy_from_slice(src);
 }
 
+/// La imagen de la pantalla inferior al tamaño de la consola.
+pub fn bottom_320(img: &RgbaImage) -> RgbaImage {
+    if img.dimensions() == (320, 240) { img.clone() } else { resize(img, 320, 240, true) }
+}
+
 /// Pantalla inferior de los forwarders (`bottom.bin`): 320×240, canales
 /// invertidos y girada 90° (como `magick -separate -reverse -combine -rotate 90`).
 pub fn bottom_bin(img: &RgbaImage) -> Vec<u8> {
-    let img = if img.dimensions() == (320, 240) { img.clone() } else { resize(img, 320, 240, true) };
+    let img = bottom_320(img);
     let (w, h) = (320u32, 240u32);
     let mut out = Vec::with_capacity((w * h * 3) as usize);
     // Girada en sentido horario: ancho nuevo = 240, alto nuevo = 320.

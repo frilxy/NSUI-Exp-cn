@@ -22,6 +22,7 @@ NSUI-Exp 是 **New Super Ultimate Injector for 3DS**（NSUI beta 27，Asdolo）�
 - VC 菜单的英文→简体中文对照见 [`docs/zh-vc-menu.tsv`](docs/zh-vc-menu.tsv)。
 - 首次加载菜单字体时，VC 从本机 `0004009B00014102` 读取 `cbf_zh-Hans-CN.bcfnt.lz`，解压并写入 `sdmc:/nsui-vc-zh-Hans-v1.bin`。同一张 SD 卡上的其他新版中文 VC 直接读取这份缓存。无需预先安装汉化系统，CIA 不包含系统字库。缓存损坏会自动重建。如需刷新字库，退出游戏后删除该文件即可。
 - SD 卡无法写入时，当次仍可使用成功提取的字体。若没有有效缓存且系统缺少该字体标题、访问失败或内存不足，程序会沿用系统共享字体，部分汉字可能缺失。保留原有 FontSwap 简中区域标记。中文包的可执行段使用未压缩格式，安装包会变大。菜单语言不随主机语言变化，游戏正文不变。GBA、Game Gear、PC Engine 和模拟器转发器不适用。
+- 上游同步：新建 GB/GBC 项目默认 267×240，Mega Drive 默认 342×240；GB/GBC 的边框或背景在按住 SELECT/START 启动时显示，正常启动时两侧为黑。编辑器背景预览同时显示上、下屏；已保存的旧项目不会自动改变屏幕尺寸。
 - 中文游戏名可以直接使用：NSUI-Exp 会把标题写入 SMDH 的全部 16 个语言字段，
   在系统语言为中文的 3DS 上可以正常显示。
 - 界面文字使用系统自带的中文字体（PingFang SC、Microsoft YaHei、Noto Sans CJK 等），

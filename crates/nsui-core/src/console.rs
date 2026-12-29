@@ -66,7 +66,7 @@ pub struct Project {
 
 impl Project {
     pub fn new(platform: Platform, rom: Vec<u8>) -> Self {
-        let (w, h) = if platform == Platform::Gba { platform.recommended() } else { platform.pixel_perfect() };
+        let (w, h) = platform.default_screen();
         Self {
             platform,
             method: platform.methods()[0].id.to_string(),
@@ -917,6 +917,21 @@ pub fn parchear_ruta_romset(mut code: Vec<u8>, nombre: &str) -> Result<Vec<u8>> 
 
 #[cfg(test)]
 mod pruebas_romset {
+    #[test]
+    fn valores_de_fabrica_de_nsui() {
+        use super::{Platform, Project};
+        use crate::vc::Border;
+        for (p, w, h) in [
+            (Platform::Gb, 267, 240), (Platform::Gbc, 267, 240), (Platform::Gba, 360, 240), (Platform::Gen, 342, 240),
+            (Platform::Nes, 256, 240), (Platform::Fds, 256, 240), (Platform::Snes, 256, 224),
+        ] {
+            let r = Project::new(p, Vec::new());
+            assert_eq!((r.retroarch.screen_width, r.retroarch.screen_height), (w, h), "{p:?}");
+        }
+        assert!(matches!(Project::new(Platform::Gb, Vec::new()).vc.border, Border::Asset(b) if b == "border_gb"));
+        assert!(matches!(Project::new(Platform::Gbc, Vec::new()).vc.border, Border::Asset(b) if b == "border_gbc"));
+    }
+
     #[test]
     fn cambia_la_ruta_fija() {
         let mut code = b"xxxxromfs:/mslug3.zip".to_vec();

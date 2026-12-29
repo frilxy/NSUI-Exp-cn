@@ -52,7 +52,9 @@ and you can also upload your own 400×240 image.
 | **Pattern in the game's colors** | **Box art on the sides** |
 | <img src="docs/img/fondo-patron.webp" alt="Pattern background"> | <img src="docs/img/fondo-lados.webp" alt="Background with the box art on the sides"> |
 
-The editor shows how the top screen will look before you create the CIA:
+The editor shows how the top and bottom screens will look before you create the CIA. On the Game Boy and Game Boy Color Virtual
+Console, the frame or background appears when you open the game while holding SELECT or START; when you open it normally, the
+sides stay black.
 
 <img src="docs/img/en/fondo.webp" alt="Preview of the pixel background in the editor">
 

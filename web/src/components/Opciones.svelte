@@ -141,6 +141,9 @@
 
   // Vista previa de la pantalla de arriba: el juego al tamaño elegido + el borde encima (como el NSUI original).
   let cPantalla = $state();
+  let cAbajo = $state();
+  // La VC de GB/GBC abre ampliada y sin borde; con SELECT o START, a 160×144 y con el borde.
+  let conSelect = $state(false);
   let bitmapJuego = $state(null);
   // Con qué imagen se prueba: la captura dentro del juego, la pantalla de título o una propia.
   let verCon = $state('');
@@ -182,6 +185,8 @@
     } catch {
       // opciones a medio escribir
     }
+    const enSelect = f.borde_select && conSelect;
+    if (enSelect) [x, y, w, h] = [120, 48, 160, 144];
     area = [x, y, w, h];
     const nivel = f.filtro_luz ? o.filtro_oscuro : 0;
     if (tonosJuego && paletaActual) {
@@ -204,18 +209,48 @@
       ctx.textAlign = 'center';
       ctx.fillText(t('Juego {w}×{h}', { w, h }), 200, 124);
     }
-    if (f.border) {
-      try {
-        const px = motor.preview_border(json);
-        if (px.length === 400 * 240 * 4) {
-          const tmp = new OffscreenCanvas(400, 240);
-          tmp.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer, px.byteOffset, px.length), 400, 240), 0, 0);
-          ctx.drawImage(tmp, 0, 0);
-        }
-      } catch {
-        // el recurso del borde todavía no está
-      }
+    if (f.border && (enSelect || !f.borde_select)) {
+      const borde = imagenDe(() => motor.preview_border(json), 400, 240);
+      if (borde) ctx.drawImage(borde, 0, 0);
     }
+  });
+
+  /** Imagen RGBA del motor como lienzo, o null si no hay (o si su recurso todavía no está). */
+  function imagenDe(pedir, w, h) {
+    try {
+      const px = pedir();
+      if (px.length !== w * h * 4) return null;
+      const tmp = new OffscreenCanvas(w, h);
+      tmp.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer, px.byteOffset, px.length), w, h), 0, 0);
+      return tmp;
+    } catch {
+      return null;
+    }
+  }
+
+  const seVeBorde = $derived(f.border && (conSelect || !f.borde_select) && o.border !== 'none' && (o.border !== '' || mo.default_border !== 'none'));
+  // Pantalla de abajo: la imagen elegida o, si el método no lleva imagen, qué se verá ahí.
+  const conImagenAbajo = $derived(f.bottom && mo?.bottoms.length > 0);
+  const textoAbajo = $derived(
+    conImagenAbajo ? 'Sin imagen'
+      : mo?.kind !== 'VirtualConsole' ? 'Aquí sale la pantalla del emulador'
+        : 'Aquí sale el menú de la Virtual Console');
+  $effect(() => {
+    const json = JSON.stringify(o);
+    const _ = version;
+    if (!cAbajo || !motor) return;
+    const ctx = cAbajo.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, 320, 240);
+    const img = conImagenAbajo && imagenDe(() => motor.preview_bottom(json), 320, 240);
+    if (img) {
+      ctx.drawImage(img, 0, 0);
+      return;
+    }
+    ctx.fillStyle = '#9a9aa8';
+    ctx.font = '13px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(t(textoAbajo), 160, 124, 300);
   });
 
   const idiomas = { en: 'Inglés', de: 'Alemán', es: 'Español', fr: 'Francés', it: 'Italiano', ja: 'Japonés', nl: 'Neerlandés', pt: 'Portugués', ru: 'Ruso' };
@@ -232,11 +267,18 @@
   <section class="card">
     {#if mensaje}<p class="error">{mensaje}</p>{/if}
   {#if ver('pantalla')}
+    <div class="pantallas">
     {#if f.screen || f.border}
       <div class="vista-pantalla">
         <canvas bind:this={cPantalla} width="400" height="240" aria-label={t('Vista previa de la pantalla de arriba')}></canvas>
-        <span class="muted">{t('Así se verá la pantalla de arriba ({w}×{h}{borde})', { w: area[2], h: area[3], borde: f.border ? t(', con el borde') : '' })}</span>
+        <span class="muted">{t('Así se verá la pantalla de arriba ({w}×{h}{borde})', { w: area[2], h: area[3], borde: seVeBorde ? t(', con el borde') : '' })}</span>
         <div class="fila ver-con">
+          {#if f.borde_select}
+            <label>{t('Al abrir el juego')}
+              <select value={conSelect ? '1' : ''} onchange={(e) => (conSelect = !!e.currentTarget.value)}>
+                <option value="">{t('Normal')}</option><option value="1">{t('Con SELECT o START')}</option>
+              </select></label>
+          {/if}
           {#if fuentes.length}
             <label>{t('Probar con')}
               <select value={fuente?.[0]} onchange={(e) => (verCon = e.currentTarget.value)}>
@@ -248,6 +290,24 @@
         </div>
       </div>
     {/if}
+    {#if f.screen || f.border || conImagenAbajo}
+      <div class="vista-pantalla abajo">
+        <canvas bind:this={cAbajo} width="320" height="240" aria-label={t('Vista previa de la pantalla de abajo')}></canvas>
+        <span class="muted">{t('Pantalla de abajo')}</span>
+        {#if conImagenAbajo}
+          <div class="fila ver-con">
+            <label>{t('Imagen')}
+              <select bind:value={o.bottom}>
+                <option value="">{t('Ninguna')}</option>
+                {#each mo.bottoms as b}<option value={b.id}>{t('La de NSUI ({idioma})', { idioma: t(idiomas[b.lang] ?? b.lang) })}</option>{/each}
+                <option value="custom" disabled={!archivos.bottom}>{archivos.bottom ? t('Mi imagen ({archivo})', { archivo: archivos.bottom }) : t('Mi imagen')}</option>
+              </select></label>
+            <label class="archivo">{t('Subir imagen (320×240)…')}<input type="file" accept="image/*" hidden onchange={cargar('bottom')} /></label>
+          </div>
+        {/if}
+      </div>
+    {/if}
+    </div>
     <div class="rejilla">
       {#if f.screen}
         <label>{t('Pantalla')}
@@ -382,7 +442,7 @@
       <div class="borde">
         <div class="rejilla">
           <label>{t('Borde')}
-            <select bind:value={o.border}>
+            <select bind:value={o.border} onchange={() => (conSelect = true)}>
               {#if mo.default_border === 'none'}
                 <option value="">{t('Sin borde')}</option>
                 {#if o.border === 'none'}<option value="none">{t('Sin borde')}</option>{/if}
@@ -405,22 +465,11 @@
           {/if}
           <label class="archivo">{t('Subir borde (400×240)…')}<input type="file" accept="image/*" hidden onchange={cargar('border')} /></label>
         </div>
-        {#if o.border === 'auto' && area[0] < 40 && mo.screens.some((s) => (400 - s.w) / 2 >= 40)}
+        {#if f.borde_select}
+          <p class="muted nota-fondo">{t('En la consola, el borde sale al abrir el juego con SELECT o START presionado. Al abrirlo normal, los lados quedan en negro.')}</p>
+        {:else if o.border === 'auto' && area[0] < 40 && mo.screens.some((s) => (400 - s.w) / 2 >= 40)}
           <p class="muted nota-fondo">{t('Con este tamaño el fondo casi no se ve. Elige «Píxel perfecto» arriba para que luzca más.')}</p>
         {/if}
-      </div>
-    {/if}
-
-    {#if f.bottom && mo.bottoms.length}
-      <h4>{t('Pantalla inferior')}</h4>
-      <div class="rejilla">
-        <label>{t('Imagen')}
-          <select bind:value={o.bottom}>
-            <option value="">{t('Ninguna')}</option>
-            {#each mo.bottoms as b}<option value={b.id}>{t('La de NSUI ({idioma})', { idioma: t(idiomas[b.lang] ?? b.lang) })}</option>{/each}
-            <option value="custom" disabled={!archivos.bottom}>{archivos.bottom ? t('Mi imagen ({archivo})', { archivo: archivos.bottom }) : t('Mi imagen')}</option>
-          </select></label>
-        <label class="archivo">{t('Subir imagen (320×240)…')}<input type="file" accept="image/*" hidden onchange={cargar('bottom')} /></label>
       </div>
     {/if}
 
@@ -543,6 +592,10 @@
   .elegir { flex-basis: 100%; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .nota-fondo { margin: 8px 0 0; font-size: 12px; }
   .vista-pantalla { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 11.5px; }
+  .pantallas { display: flex; flex-wrap: wrap; gap: 0 18px; align-items: flex-start; }
+  .vista-pantalla { max-width: 400px; }
+  .vista-pantalla.abajo { max-width: 320px; }
+  .vista-pantalla .ver-con { flex-wrap: wrap; }
   .vista-pantalla canvas { width: 400px; max-width: 100%; image-rendering: pixelated; background: #000; }
   canvas { width: 300px; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px;
            background: repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 12px 12px; }

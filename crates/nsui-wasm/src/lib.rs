@@ -469,6 +469,7 @@ impl Engine {
             "buttons": buttons,
             "default_mapping": default_mapping,
             "screens": screens,
+            "default_screen": { "w": p.default_screen().0, "h": p.default_screen().1 },
             "features": {
                 // La VC de Game Gear y PC Engine no tiene opciones de pantalla en NSUI-Exp.
                 "screen": (p != Platform::Gba || ra || m.id == "mgba_directo") && !(vc && matches!(p, Platform::Gg | Platform::Pce)) && !matches!(p, Platform::Ps1 | Platform::Web | Platform::Arcade),
@@ -488,6 +489,8 @@ impl Engine {
                 "filtro_luz": p == Platform::Gb && vc || m.id == "gambatte_2026",
                 "gbc_border_color": vc && p == Platform::Gbc,
                 "border": gbvc || homebrew || console::usa_fondo(m),
+                // La VC de GB/GBC solo dibuja el borde al abrir con SELECT o START (`Dotbydot`), a 160×144.
+                "borde_select": gbvc,
                 "overscan": p.checks_overscan() && !vc,
                 "clips": p.checks_overscan() && vc,
                 "snes_volume": vc && p == Platform::Snes,
@@ -521,6 +524,13 @@ impl Engine {
         let m = p.method_info().map_err(js)?;
         let img = if console::usa_fondo(m) { console::fondo_con_hueco(&p, &self.assets, true) } else { p.vc.border_image(&self.assets) };
         Ok(img.map_err(js)?.map(|i| i.into_raw()).unwrap_or_default())
+    }
+
+    /// Vista previa de la pantalla de abajo (RGBA de 320×240), vacía si no lleva imagen.
+    pub fn preview_bottom(&self, options: &str) -> Result<Vec<u8>, JsError> {
+        let o: Options = serde_json::from_str(options).map_err(js)?;
+        let p = self.project(Vec::new(), &o)?;
+        Ok(p.bottom_image.as_ref().map(|i| vc::bottom_320(i).into_raw()).unwrap_or_default())
     }
 
     /// Rectángulo del juego en la pantalla de arriba: [x, y, ancho, alto].
