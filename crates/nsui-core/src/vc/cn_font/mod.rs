@@ -172,8 +172,17 @@ mod tests {
             let old = b.exheader.clone();
             super::super::menu_zh::apply(&mut b);
             install(&mut b).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut icon = b.exefs_section("icon").unwrap().to_vec();
+            crate::icon::apply_flags(&mut icon, crate::icon::IconFlags::default());
+            b.set_exefs("icon", icon.clone()).unwrap();
             let bytes = b.build(0, 0).unwrap();
+            let cia = nsui_formats::cia::Cia::parse(&bytes).unwrap();
+            assert!(!cia.header.has_content(1), "{name}: unexpected manual");
+            assert!(cia.tmd.contents.iter().all(|c| c.index == 0));
+            assert_eq!(&bytes[cia.meta_range.unwrap()][0x400..], icon);
             let result = BaseCia::open(&bytes).unwrap();
+            assert_eq!(result.exefs_section("icon").unwrap(), icon);
+            assert_eq!(word(&icon, 0x2018), 0x7fff_ffff);
             let x = &result.exheader;
             let code = result.exefs_section(".code").unwrap();
             assert_eq!(word(x, 48), word(&old, 48));

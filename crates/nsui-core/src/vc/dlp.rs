@@ -84,3 +84,19 @@ pub fn parent_cfa(parent_base: &[u8], child: &[u8], tid5: &str, product_code: &s
     let romfs = build_romfs(&input)?;
     Ok(build_ncch(&NcchParts { header: &header, exheader: None, logo: None, plain: None, exefs: None, romfs: Some(&romfs) })?)
 }
+
+#[test]
+fn download_play_keeps_child_but_not_donor_manual() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../recursos/base_cia_nes_vc_dlp_parent");
+    let donor = std::fs::read(path).unwrap();
+    let source = Cia::parse(&donor).unwrap();
+    assert!(source.header.has_content(1));
+    let child = source.tmd.contents.iter().position(|c| c.index == 2).unwrap();
+    let base = BaseCia::open(&donor).unwrap();
+    let out = base.build_with(0, 0, &[(2, source.content(child).unwrap())]).unwrap();
+    let cia = Cia::parse(&out).unwrap();
+    assert_eq!(cia.tmd.contents.iter().map(|c| c.index).collect::<Vec<_>>(), [0, 2]);
+    assert_eq!(cia.header.content_index[0], 0xa0);
+    assert_eq!(cia.content(1).unwrap(), source.content(child).unwrap());
+}
