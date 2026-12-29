@@ -6,31 +6,36 @@ typedef unsigned int u32;
 #define WORD(p) (*(const u32 *)(p))
 #define HALF(p) (*(const u16 *)(p))
 #define CFNT 0x544e4643u
-#define BLOCK 16384u
+#define BLOCK 32768u
 #define LIMIT 0x400000u
-#define CACHE "/nsui-vc-zh-Hans-v1.bin"
-#define LOG "/nsui-vc-font.log"
-
-// Scratch space reserved by the packer, zeroed once per process. Only fixed
-// labels and result codes are logged; never dump buffers or memory addresses.
+#define MAGIC 0x43464433u // 3DFC
+#define V1 0x00200001u    // 32-byte header, version 1
+#define LO 0x14102u
+#define HI 0x4009bu
+// The exporter supplies paths, CRC table and labels in the writable data page.
+enum { D3DS, ROOT, CACHE_DIR, LOG_DIR, CACHE, TMP, BAK, LOG };
+enum { DELETE = 0x8040142, MKDIR = 0x8090182, RENAME = 0x8050244, OPEN = 0x80201c2 };
 typedef struct {
     u8 *font;
-    u32 rc, actual;
-    char *cursor;
-    char text[768];
+    u32 fs, lo, hi, rc, actual, protect, replace;
+    u32 crc[256];
+    char paths[8][40];
+    char text[12][32];
+    char labels[18][16];
 } State;
-_Static_assert(sizeof(State) == 784, "State must match mod.rs");
+_Static_assert(sizeof(State) == 2048, "State must match mod.rs");
 
-static void append(State *s, const char *str) {
-    while (*str && s->cursor < s->text + sizeof s->text) *s->cursor++ = *str++;
+enum { APP, TITLE, SD, HIT, NAND, ALLOC, SIZE, BAD, JIN, DAN, SAVE, SOURCE };
+static void number(State *s, int row, u32 x) {
+    s->text[row][16] = '0'; s->text[row][17] = 'x';
+    for (int i = 0; i < 8; i++, x >>= 4)
+        s->text[row][25-i] = "0123456789ABCDEF"[x & 15];
 }
-static void number(State *s, const char *key, u32 x) {
-    append(s, key);
-    if (s->cursor > s->text + sizeof s->text - 11) return;
-    append(s, "0x");
-    for (int shift = 28; shift >= 0; shift -= 4)
-        *s->cursor++ = "0123456789ABCDEF"[(x >> shift) & 15];
-    *s->cursor++ = '\n';
+// Label order is shared with the Rust state initializer.
+enum { ROMFS, READ_HEADER, UNSUPPORTED, FORMAT, WRONG_TITLE, FILE_SIZE,
+       LZ_HEADER, BAD_SIZE, LINEAR, LZ, READ, CRC, CFNT_BAD, OK, FAILED, SYSTEM, FROM_CACHE, FROM_TITLE };
+static void status(State *s, int row, int code) {
+    for (int i=0; i<15; i++) s->text[row][16+i] = s->labels[code][i];
 }
 
 extern u32 *commands(void);
@@ -45,24 +50,35 @@ static int request(State *s, u32 h) {
     return rc >= 0;
 }
 
-static u32 open_file(State *s, u32 fs, int nand, u32 flags, int log) {
-    static const u32 title[] = {0x14102, 0x4009b, 0, 0};
-    static const u32 romfs[5] = {0};
+static u32 open_title(State *s) {
+    static const u32 title[] = {LO, HI, 0, 0}, romfs[5] = {0};
     u32 *c = commands();
     c[0] = 0x8030204; // FSUSER_OpenFileDirectly
-    c[1] = 0;
-    c[2] = nand ? 0x2345678a : 9;
-    c[3] = nand ? 2 : 1;
-    c[4] = nand ? sizeof title : 1;
-    c[5] = nand ? 2 : 3;
-    c[6] = nand ? sizeof romfs : log ? sizeof LOG : sizeof CACHE;
-    c[7] = flags;
-    c[8] = 0;
-    c[9] = (c[4] << 14) | 0x802;
-    c[10] = (u32)(nand ? title : romfs);
-    c[11] = (c[6] << 14) | 2;
-    c[12] = nand ? (u32)romfs : log ? (u32)LOG : (u32)CACHE;
-    return request(s, fs) ? c[3] : 0;
+    c[1] = 0; c[2] = 0x2345678a;
+    c[3] = 2; c[4] = sizeof title;
+    c[5] = 2; c[6] = sizeof romfs;
+    c[7] = 1; c[8] = 0;
+    c[9] = (sizeof title << 14) | 0x802; c[10] = (u32)title;
+    c[11] = (sizeof romfs << 14) | 2; c[12] = (u32)romfs;
+    return request(s, s->fs) ? c[3] : 0;
+}
+
+// SD archive operations share an ASCII path descriptor. For rename, descriptors
+// use static slots 1 and 2 rather than the single-path slot 0.
+static void path(State *s, u32 *a, u32 *desc, int id, u32 slot) {
+    const char *p = s->paths[id];
+    u32 n = 0;
+    while (p[n++]) {}
+    a[0] = s->lo; a[1] = s->hi; a[2] = 3; a[3] = n;
+    desc[0] = (n << 14) | (slot << 10) | 2; desc[1] = (u32)p;
+}
+static u32 sd(State *s, u32 op, int id, u32 arg) {
+    u32 *c = commands();
+    c[0] = op; c[1] = 0; c[6] = arg; c[7] = 0;
+    path(s, c+2, c+1+((op>>6)&63), id, op == RENAME);
+    if (op == RENAME) path(s, c+6, c+12, arg, 2);
+    if (!request(s, s->fs)) return 0;
+    return op == OPEN ? c[3] : 1;
 }
 
 static void close_file(u32 h) {
@@ -151,10 +167,10 @@ static int unpack(Input *in, u8 *dst, u32 size) {
     return 1;
 }
 
-static u32 checksum(const u8 *p, u32 n) {
-    u32 v = 2166136261u;
-    while (n--) v = (v ^ *p++) * 16777619u;
-    return v;
+static u32 checksum(State *s, const u8 *p, u32 n) {
+    u32 v = ~0u;
+    while (n--) v = (v >> 8) ^ s->crc[(u8)(v ^ *p++)];
+    return ~v;
 }
 
 static int valid(const u8 *p, u32 size, u32 *bad) {
@@ -163,7 +179,7 @@ static int valid(const u8 *p, u32 size, u32 *bad) {
         WORD(p+12) != size || WORD(p+20) != 0x464e4946) return 0;
     // Follow the same block chain as ResFont. Each link points eight bytes
     // past its block header. Only accept the stock FINF/TGLP/CWDH/CMAP layout.
-    u32 at = 20, blocks = HALF(p+16), width = 0, map = 0, glyphs = 0;
+    u32 at = 20, blocks = WORD(p+16), width = 0, map = 0, glyphs = 0;
     for (u32 i = 0; i < blocks; i++) {
         *bad = at;
         if (at > size-8 || (at & 3)) return 0;
@@ -183,6 +199,9 @@ static int valid(const u8 *p, u32 size, u32 *bad) {
                 !cols || !rows || cols > 256 || rows > 256 || sheet > LIMIT ||
                 sheets*sheet > at+n-off) return 0;
             glyphs = cols*rows*sheets;
+            u32 alt = HALF(p+30);
+            if (!b[8] || !b[9] || !HALF(b+24) || !HALF(b+26) ||
+                (alt != 0xffff && alt >= glyphs)) return 0;
         } else {
             if (n < 16 || HALF(b+10) < HALF(b+8)) return 0;
             u32 count = HALF(b+10) - HALF(b+8) + 1;
@@ -195,6 +214,13 @@ static int valid(const u8 *p, u32 size, u32 *bad) {
                 u32 method = HALF(b+12), first = HALF(b+20);
                 if (method > 2 || (method == 0 && first+count > glyphs) ||
                     (method == 1 && 20+2*count > n) || (method == 2 && 22+4*first > n)) return 0;
+                if (method) {
+                    u32 entries = method == 1 ? count : first;
+                    for (u32 j=0; j<entries; j++) {
+                        u32 idx = HALF(b+(method == 1 ? 20+2*j : 24+4*j));
+                        if (idx != 0xffff && idx >= glyphs) return 0;
+                    }
+                }
                 map = WORD(b+16);
             }
         }
@@ -218,103 +244,144 @@ static u32 glyph(const u8 *p, u32 cp) {
     return 0xffff;
 }
 
-static void store(State *s, u32 fs, u8 *font, u32 n) {
-    u32 h = open_file(s, fs, 0, 6, 0);
-    number(s, "save.open=", s->rc);
-    if (!h) return;
-    // Commit the checksum last. Short/interrupted writes never count as hits.
-    u32 header[] = {0x3143534e, n, checksum(font, n)};
-    if (transfer(s, h, sizeof header, font, n, 1) && transfer(s, h, 0, header, sizeof header, 1))
-        append(s, "save=ok\n");
-    else {
-        number(s, "save.failed=", s->rc);
-        number(s, "save.actual=", s->actual);
-    }
-    close_file(h);
+static int truncate_file(State *s, u32 h) {
+    u32 *c = commands();
+    c[0] = 0x8050080; c[1] = 0; c[2] = 0;
+    return request(s, h);
 }
 
-static u8 *load(State *s, u32 fs, int nand) {
-    u32 h = open_file(s, fs, nand, 1, 0);
-    number(s, nand ? "title.open=" : "cache.open=", s->rc);
+// Verify staged bytes with the same scratch buffer used by the LZ11 decoder.
+static int store(State *s, u8 *font, u32 n, u8 *buf) {
+    u32 header[] = {MAGIC, V1, LO, HI, n, checksum(s, font, n), 0, 0};
+    u32 h = sd(s, OPEN, TMP, 7);
     if (!h) return 0;
-    u32 start = 0, length = 0, head[4], n, skip = 0, bad;
-    u8 *font = 0;
-    const char *stage = "romfs";
-    if (nand && !locate(s, h, &start, &length)) goto done;
-    stage = "read-header";
-    if (!transfer(s, h, start, head, sizeof head, 0)) goto done;
-    number(s, "header=", head[0]);
-    stage = "format";
+    int ok = truncate_file(s,h) && transfer(s,h,0,header,32,1) &&
+             transfer(s,h,32,font,n,1) && transfer(s,h,0,buf,32,0);
+    for (u32 i=0; ok && i<8; i++) ok = WORD(buf+i*4) == header[i];
+    for (u32 pos=0; ok && pos<n; pos+=BLOCK) {
+        u32 len = n-pos < BLOCK ? n-pos : BLOCK;
+        ok = transfer(s,h,32+pos,buf,len,0);
+        for (u32 j=0; ok && j<len; j++) ok = font[pos+j] == buf[j];
+    }
+    close_file(h);
+    if (!ok) return 0;
+    if (s->replace) {
+        sd(s, DELETE, BAK, 0);
+        if (!sd(s, RENAME, CACHE, BAK)) return 0;
+    }
+    if (!sd(s, RENAME, TMP, CACHE)) {
+        if (s->replace) sd(s, RENAME, BAK, CACHE);
+        return 0;
+    }
+    sd(s, DELETE, BAK, 0);
+    return 1;
+}
+
+static u8 *load(State *s, int nand) {
+    u32 h = nand ? open_title(s) : sd(s, OPEN, CACHE, 1);
+    int row = nand ? NAND : HIT;
     if (!nand) {
-        if (head[0] != 0x3143534e) goto done;
-        n = head[1];
-        start = 12;
-    } else if (head[0] == CFNT) {
-        n = length;
-    } else {
+        s->replace = h != 0;
+        // Only look for an interrupted replacement on FS NotFound. Never
+        // overwrite a file whose version we could not read due to an I/O error.
+        if (!h && ((s->rc >> 21) & 63) == 4) h = sd(s, OPEN, BAK, 1);
+        if (!h && ((s->rc >> 21) & 63) != 4) s->protect = 1;
+    }
+    if (!h) { number(s,row,s->rc); return 0; }
+    u32 start = 0, length = 0, head[8], n, skip = 0, bad;
+    u8 *font = 0;
+    int stage = ROMFS;
+    if (nand && !locate(s, h, &start, &length)) goto done;
+    stage = READ_HEADER;
+    int full = transfer(s, h, start, head, sizeof head, 0);
+    if (!nand) {
+        if ((int)s->rc < 0) { s->protect = 1; goto done; }
+        if (s->actual >= 6 && head[0] == MAGIC && (HALF(head+1) > 1 ||
+            (full && (head[6] || head[7])))) {
+            s->protect = 1; stage = UNSUPPORTED; goto done;
+        }
+        stage = FORMAT;
+        if (!full || head[0] != MAGIC || head[1] != V1) goto done;
+        stage = WRONG_TITLE;
+        if (head[2] != LO || head[3] != HI) goto done;
+        n = head[4]; start = 32;
+        u32 *c = commands();
+        c[0] = 0x8040000;
+        stage = FILE_SIZE;
+        if (!request(s,h) || c[3] || c[2] != start+n) goto done;
+    } else if (!full) goto done;
+    else if (head[0] == CFNT) n = length;
+    else {
+        stage = LZ_HEADER;
         if ((head[0] & 255) != 17) goto done;
         n = head[0] >> 8;
         skip = n ? 4 : 8;
         if (!n) n = head[1];
         if (length <= skip) goto done;
     }
-    number(s, "size=", n);
-    stage = "size";
+    number(s,SIZE,n);
+    stage = BAD_SIZE;
     if (n < 128 || n > LIMIT) goto done;
     u32 pages = (n + 4095) & ~4095u;
-    u32 bytes = pages + (skip ? BLOCK : 0);
-    stage = "linear-alloc";
-    font = memory(0x10003, 0, 0, bytes, &s->rc); // MEMOP_ALLOC_LINEAR, GPU readable
-    number(s, "alloc=", s->rc);
+    u32 bytes = pages + (nand ? BLOCK : 0);
+    stage = LINEAR;
+    font = memory(0x10003, 0, 0, bytes, &s->rc);
+    number(s,ALLOC,s->rc);
     if (!font) goto done;
     Input in = {h, start+skip, length-skip, 0, 0, font+pages, s};
-    stage = skip ? "lz11" : "read-data";
+    stage = skip ? LZ : READ;
     if (!(skip ? unpack(&in, font, n) : transfer(s, h, start, font, n, 0))) goto invalid;
-    if (skip) append(s, "lz11=ok\n");
-    stage = "cfnt";
-    if (!valid(font, n, &bad)) {
-        number(s, "bad.block=", bad);
-        goto invalid;
-    }
-    stage = "checksum";
-    if (!nand && checksum(font, n) != head[2]) goto invalid;
-    append(s, "cfnt=ok\n");
-    number(s, "U+8FDB=", glyph(font, 0x8fdb));
-    number(s, "U+5355=", glyph(font, 0x5355));
-    if (nand) store(s, fs, font, n);
+    stage = CRC;
+    if (!nand && checksum(s,font,n) != head[5]) goto invalid;
+    stage = CFNT_BAD;
+    if (!valid(font, n, &bad)) { number(s,BAD,bad); goto invalid; }
+    number(s,JIN,glyph(font,0x8fdb)); number(s,DAN,glyph(font,0x5355));
+    stage = OK;
     goto done;
 invalid:
     memory(1, font, 0, bytes, 0);
     font = 0;
 done:
-    if (!font) {
-        append(s, "failed="); append(s, stage);
-        number(s, "\nrc=", s->rc);
-        number(s, "last.io.bytes=", s->actual);
-    }
     close_file(h);
+    if (!font) number(s,SD,s->rc);
+    status(s,row,stage);
+    if (font && !nand && !s->replace) sd(s, RENAME, BAK, CACHE);
+    if (font && nand && !s->protect) {
+        int ok = store(s,font,n,font+pages);
+        if (!ok) { number(s,SD,s->rc); sd(s, DELETE, TMP, 0); }
+        status(s,SAVE,ok ? OK : FAILED);
+    }
     return font;
 }
 
 u8 *font_get(u8 *shared, u32 *fs, State *s) {
     if (!s->font && *fs) {
-        s->cursor = s->text;
-        append(s, "NSUI VC font rc2\ntitle=0004009B00014102\n");
-        u8 *font = load(s, *fs, 0);
-        if (font) append(s, "selected=cache\n");
+        s->fs = *fs;
+        u32 *c = commands();
+        c[0] = 0x80c00c2; c[1] = 9; c[2] = 1; c[3] = 1;
+        c[4] = 0x4002; c[5] = (u32)s;
+        int mounted = request(s,*fs);
+        u8 *font = 0;
+        if (mounted) {
+            s->lo = c[2]; s->hi = c[3];
+            for (int i = D3DS; i <= LOG_DIR; ++i) sd(s,MKDIR,i,0);
+            font = load(s,0);
+        } else s->protect = 1;
+        if (font) status(s,SOURCE,FROM_CACHE);
         else {
-            font = load(s, *fs, 1);
-            append(s, font ? "selected=title\n" : "selected=system\n");
+            font = load(s,1);
+            status(s,SOURCE,font ? FROM_TITLE : SYSTEM);
         }
         s->font = font ? font : (u8 *)1;
-        // A failed log write must never prevent returning the chosen font.
-        u32 h = open_file(s, *fs, 0, 6, 1);
-        if (h) {
-            u32 *c = commands();
-            c[0] = 0x8050080; c[1] = 0; c[2] = 0; // truncate previous launch
-            send(h);
-            transfer(s, h, 0, s->text, s->cursor - s->text, 1);
-            close_file(h);
+        if (mounted) {
+            u32 h = sd(s,OPEN,LOG,6);
+            if (h) {
+                truncate_file(s,h);
+                transfer(s,h,0,s->text,sizeof s->text,1);
+                close_file(h);
+            }
+            c[0] = 0x80e0080; c[1] = s->lo; c[2] = s->hi;
+            send(*fs);
         }
     }
     if ((u32)s->font > 1) return s->font;

@@ -1,10 +1,13 @@
 # Versión de escritorio de NSUI-Exp (Tauri) para Windows, Linux y Mac.
-# Cada sistema sube su .zip (programa + carpeta recursos) a la Release «escritorio».
+# Las ramas de prueba solo generan artefactos. cn mantiene la compilación continua.
 # Windows y Linux se compilan solos con cada cambio; Mac solo a mano (Actions → Run workflow),
 # porque en repos privados cada minuto de Mac cuenta como 10.
 name: NSUI-Exp escritorio (cn)
 
 on:
+  push:
+    branches: [cn]
+    paths: ["web/**", "desktop/**", "recursos/**", ".github/workflows/escritorio-cn.yml"]
   workflow_dispatch:
     inputs:
       mac:
@@ -13,7 +16,7 @@ on:
         default: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   compilar:
@@ -95,9 +98,22 @@ jobs:
           ls -la
 
       - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/cn'
         with:
-          name: preview-${{ matrix.sistema }}
+          name: desktop-${{ matrix.sistema }}
           path: salida/NSUI-Exp-escritorio-*.zip
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
+
+      - name: Subir a Releases (reemplaza el archivo de este sistema)
+        if: github.ref == 'refs/heads/cn'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view escritorio > /dev/null 2>&1 || gh release create escritorio --prerelease \
+            --title "NSUI-Exp escritorio" \
+            --notes "Descomprime todo el .zip y abre el programa; la carpeta recursos debe quedar junto a él (en Mac va dentro de la app)." || true
+          sleep 3
+          gh release upload escritorio salida/NSUI-Exp-escritorio-*.zip --clobber

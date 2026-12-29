@@ -20,9 +20,9 @@ NSUI-Exp 是 **New Super Ultimate Injector for 3DS**（NSUI beta 27，Asdolo）�
 
 - GB、GBC、NES、FDS、SNES 的 **Virtual Console** 项目在「游戏」页可勾选「下屏菜单使用简体中文（自动缓存字库）」。此选项默认关闭，仅在简体中文界面或项目已启用时显示。旧包需要重新生成并安装。关闭时保留原始菜单和字体加载方式。
 - VC 菜单的英文→简体中文对照见 [`docs/zh-vc-menu.tsv`](docs/zh-vc-menu.tsv)。
-- RC2 诊断版调整中文 VC 的启动堆预算，为字体和解压缓冲预留 `0x410000` 字节。启动时将本次字体加载结果写入 `sdmc:/nsui-vc-font.log`，不收集游戏内容或存档。**每次启动会覆盖，先复制日志再启动第二次。** 已安装的 RC1 游戏必须用 RC2 重新导出、安装才会记录。
-- `selected=cache` 表示命中缓存，`title` 表示从本机字体标题加载，`system` 表示回退。`U+8FDB`（进）和 `U+5355`（单）为候选字库中的字形索引，`0x0000FFFF` 表示未找到。`failed` 指出失败步骤；`rc` 是最近一次系统调用的返回值，格式或校验失败时可为零。`cache.open` 非零不一定是故障，首次运行没有缓存时也会出现。日志在加载器返回前写入，不代表已成功渲染；若未执行到这里或 SD 不可写则可能没有新日志。
-- 首次加载菜单字体时，VC 从本机 `0004009B00014102` 读取 `cbf_zh-Hans-CN.bcfnt.lz`，解压并写入 `sdmc:/nsui-vc-zh-Hans-v1.bin`。同一张 SD 卡上的其他新版中文 VC 直接读取这份缓存。无需预先安装汉化系统，CIA 不包含系统字库。缓存损坏会自动重建。如需刷新字库，退出游戏后删除该文件即可。
+- 新版中文 VC 与 [3DFC v1](https://github.com/frilxy/3ds-font-cache/blob/main/docs/format.md) 应用（如 3dsDL RC2、RC3）共用 `sdmc:/3ds/3dfc/cache/zh-Hans.3dfc`。命中时不读取 NAND；首次使用或缓存损坏时读取本机简中字体标题 `0004009B00014102` 并解压校验。程序不包含系统字库，不需要 FontSwap 插件。RC1、RC2 的根目录旧缓存不读取、不迁移、不删除。
+- 沿用 RC2 的分模板内存预留。VC 专用加载器直接在线性内存中加载字体，使用 32 KiB 分块、CRC32、临时文件回读与备份恢复，不覆盖更高版本的缓存。具体实现见 [VC 字库说明](docs/vc-font.md)。
+- SD 卡可写时，`sdmc:/3ds/3dfc/logs/nsui-vc.log` 记录最近一次中文 VC 启动。`source=cache` 表示命中缓存，`title` 表示从本机提取，`system` 表示回退。排查问题时请先复制日志再运行其他游戏。
 - SD 卡无法写入时，当次仍可使用成功提取的字体。若没有有效缓存且系统缺少该字体标题、访问失败或内存不足，程序会沿用系统共享字体，部分汉字可能缺失。保留原有 FontSwap 简中区域标记。中文包的可执行段使用未压缩格式，安装包会变大。菜单语言不随主机语言变化，游戏正文不变。GBA、Game Gear、PC Engine 和模拟器转发器不适用。
 - 上游同步：新建 GB/GBC 项目默认 267×240，Mega Drive 默认 342×240；GB/GBC 的边框或背景在按住 SELECT/START 启动时显示，正常启动时两侧为黑。编辑器背景预览同时显示上、下屏；已保存的旧项目不会自动改变屏幕尺寸。
 - 中文游戏名可以直接使用：NSUI-Exp 会把标题写入 SMDH 的全部 16 个语言字段，
@@ -138,7 +138,7 @@ npm run dev       # 开发模式
 - 推送到 `cn` 后自动构建 **Windows** 与 **Linux**（AppImage）；
 - 如果 fork 的 Actions 未启用或被 GitHub 限制，请先在仓库的 Actions 页面启用工作流，或手动运行 `NSUI-Exp escritorio (cn)`；
 - **macOS**（Intel + Apple Silicon）在 Actions 页面手动触发；
-- 构建产物上传到本仓库的 [`escritorio` 预发布](https://github.com/frilxy/NSUI-Exp-cn/releases/tag/escritorio)。
+- [最新正式版](https://github.com/frilxy/NSUI-Exp-cn/releases/latest)提供经过验证的版本化安装包；`cn` 自动构建仍更新 [`escritorio` 预发布](https://github.com/frilxy/NSUI-Exp-cn/releases/tag/escritorio)，其他分支的手动构建只生成 Actions 附件。
 
 桌面版包内自带 `recursos/`，不需要联网即可使用；也可以在界面中连接自己的资源站点。
 
