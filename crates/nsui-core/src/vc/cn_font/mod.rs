@@ -65,8 +65,18 @@ pub(crate) fn install(base: &mut BaseCia) -> Result<()> {
     {
         return Err(unsupported());
     }
-    // mov rN,r0 -> sub rN,r0,#0x410000 (0x41 ROR 16)
-    put(&mut code, budget, 0xe2400841 | reg << 12);
+    if matches!(getter, 0x80068 | 0x842e8) {
+        // Linking/GBC need their original normal heap for fixed startup
+        // allocations. Trim the linear pool instead, after its size is chosen.
+        let linear = budget + 56;
+        if word(&code, linear) != 0xe1a00004 || word(&code, linear + 8) >> 24 != 0xeb {
+            return Err(unsupported());
+        }
+        put(&mut code, linear, 0xe2440841); // sub r0,r4,#0x410000
+    } else {
+        // mov rN,r0 -> sub rN,r0,#0x410000 (0x41 ROR 16)
+        put(&mut code, budget, 0xe2400841 | reg << 12);
+    }
     let data = word(&x, 48);
     let end = data as u64 + word(&x, 56) as u64 + word(&x, 60) as u64;
     if ro != BASE + word(&x, 20) * 4096
@@ -161,7 +171,9 @@ mod tests {
             assert_eq!(word(x, 48) + word(x, 52) * 4096, BASE + code.len());
             assert_eq!(x[13] & 1, 0);
             assert_eq!(x[0x248] & 0x81, 0x81);
-            let reserve = if name.starts_with("snes") {
+            let reserve = if matches!(name, "gb_vc_linking" | "gbc_vc_new") {
+                0xe2440841
+            } else if name.starts_with("snes") {
                 0xe2405841u32
             } else {
                 0xe2404841
